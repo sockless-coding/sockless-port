@@ -1,0 +1,11 @@
+@* The breadcrumb of a file browser. Model: FileListingView. *@
+@model Sockless.Port.Web.Infrastructure.FileListingView
+@using Sockless.Port.Volumes
+<nav aria-label="Folder" class="mb-4 break-all font-mono text-xs text-secondary">
+    <a href="@Model.Browse("/")" class="hover:underline" aria-current="@(Model.Path == "/" ? "page" : null)">@Model.RootName</a>
+    @foreach (var (segment, segmentPath) in VolumePath.Ancestors(Model.Path))
+    {
+        <span class="text-line-accent" aria-hidden="true">/</span>
+        <a href="@Model.Browse(segmentPath)" class="hover:underline" aria-current="@(segmentPath == Model.Path ? "page" : null)">@segment</a>
+    }
+</nav>

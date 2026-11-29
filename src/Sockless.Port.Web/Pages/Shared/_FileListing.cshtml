@@ -1,0 +1,130 @@
+@* A folder's entries, or a file's or link's details, in a file browser. Model: FileListingView with a listing. *@
+@model Sockless.Port.Web.Infrastructure.FileListingView
+@using Sockless.Port.Volumes
+@{
+    var listing = Model.Listing!;
+    var self = listing.Self;
+    var path = Model.Path;
+}
+@if (listing.Warning is not null)
+{
+    <div class="callout warning mb-4">
+        <icon name="exclamation-triangle" class="h-5 w-5" />
+        <p>Some entries couldn't be read: <span class="font-mono">@listing.Warning</span></p>
+    </div>
+}
+@if (self.Kind != VolumeEntryKind.Directory)
+{
+    <dl class="details">
+        <dt>Type</dt>
+        <dd>
+            @if (self.Kind == VolumeEntryKind.Link && Model.LinkTarget is { } target)
+            {
+                <text>Symbolic link to </text><a href="@Model.Browse(target)" class="font-mono hover:underline">@target</a>
+            }
+            else
+            {
+                @(self.Kind switch
+                {
+                    VolumeEntryKind.File => "File",
+                    VolumeEntryKind.Link => Model.FollowsLinks ? "Symbolic link (where it leads couldn't be read)" : "Symbolic link (not followed)",
+                    _ => "Special file (socket, pipe or device)",
+                })
+            }
+        </dd>
+        <dt>Size</dt>
+        <dd class="font-mono">@Format.Bytes(self.Size)</dd>
+        <dt>Modified</dt>
+        <dd>@Format.Relative(self.Modified) (@Format.Timestamp(self.Modified))</dd>
+        <dt>Permissions</dt>
+        <dd class="font-mono">@self.Mode · @self.Owner:@self.Group</dd>
+    </dl>
+    @if (self.Kind == VolumeEntryKind.File)
+    {
+        <a href="@Model.Download(path)" class="btn-soft mt-4" hx-boost="false" download>
+            <icon name="arrow-down-tray" class="h-4 w-4" /> Download @self.Name
+        </a>
+        @if (Model.NotEditable is { } notEditable)
+        {
+            <p class="mt-4 text-secondary">This file can't be @(Model.Writable(self) ? "edited" : "shown") here. @notEditable</p>
+        }
+    }
+}
+else if (listing.Entries.Count == 0)
+{
+    <p class="text-secondary">This folder is empty.</p>
+}
+else
+{
+    <div class="table-wrap">
+        <table class="table">
+            <caption class="sr-only">Contents of @path</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col" class="num">Size</th>
+                    <th scope="col">Modified</th>
+                    <th scope="col">Permissions</th>
+                    <th scope="col" class="num"><span class="sr-only">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (VolumePath.Parent(path) is { } parent)
+                {
+                    <tr>
+                        <th scope="row" colspan="5">
+                            <a href="@Model.Browse(parent)" class="flex items-center gap-2 font-mono text-xs hover:underline">
+                                <icon name="folder" class="h-4 w-4" /> ..<span class="sr-only"> (parent folder)</span>
+                            </a>
+                        </th>
+                    </tr>
+                }
+                @foreach (var entry in listing.Entries)
+                {
+                    var icon = entry.Kind switch { VolumeEntryKind.Directory => "folder", VolumeEntryKind.Link => "link", _ => "document" };
+                    <tr>
+                        <th scope="row" class="max-w-[28rem]">
+                            <span class="flex flex-wrap items-center gap-2">
+                                <a href="@Model.Browse(entry.Path)" class="flex items-center gap-2 break-all font-mono text-xs hover:underline">
+                                    <icon name="@icon" class="h-4 w-4 shrink-0" />
+                                    <span>@entry.Name@(entry.Kind == VolumeEntryKind.Directory ? "/" : "")</span>
+                                </a>
+                                @if (Model.Badge?.Invoke(entry) is { } badge)
+                                {
+                                    <span class="badge-stat">@badge</span>
+                                }
+                            </span>
+                            @if (entry.Kind is VolumeEntryKind.Link or VolumeEntryKind.Other)
+                            {
+                                <span class="sr-only">(@(entry.Kind == VolumeEntryKind.Link ? "symbolic link" : "special file"))</span>
+                            }
+                        </th>
+                        <td class="num font-mono text-xs">@(entry.Kind == VolumeEntryKind.File ? Format.Bytes(entry.Size) : "—")</td>
+                        <td class="whitespace-nowrap text-secondary" title="@Format.Timestamp(entry.Modified)">@Format.Relative(entry.Modified)</td>
+                        <td class="whitespace-nowrap font-mono text-xs">@entry.Mode · @entry.Owner:@entry.Group</td>
+                        <td class="num">
+                            @if (entry.Kind == VolumeEntryKind.File)
+                            {
+                                <div class="flex justify-end gap-2">
+                                    @if (entry.Size <= VolumeText.MaxBytes && Model.Writable(entry))
+                                    {
+                                        <a href="@Model.Browse(entry.Path)" class="btn-soft" aria-label="Edit @entry.Name" sp-can="write">
+                                            <icon name="pencil-square" class="h-4 w-4" /> Edit
+                                        </a>
+                                    }
+                                    <a href="@Model.Download(entry.Path)" class="btn-soft" aria-label="Download @entry.Name" hx-boost="false" download>
+                                        <icon name="arrow-down-tray" class="h-4 w-4" /> Download
+                                    </a>
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="mt-3 text-xs text-secondary">
+        @listing.Entries.Count @(listing.Entries.Count == 1 ? "entry" : "entries")@(listing.Truncated ? $", the first {VolumeBrowser.MaxEntries} only: download the folder to see the rest" : "").
+        @(Model.FollowsLinks ? "Open a symbolic link to see where it leads." : "Symbolic links are shown, not followed.") Open a text file to @(Model.Writable(self) ? "edit" : "read") it.
+    </p>
+}

@@ -1,7 +1,4 @@
-using System.Text;
-using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Net.Http.Headers;
 using Sockless.Port.Access;
 using Sockless.Port.Engines;
 using Sockless.Port.Volumes;
@@ -20,7 +17,7 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
     protected override EndpointPermission ReadPermission => EndpointPermission.Operate;
 
     /// <summary>The path from the query, normalized; null when it leaves the volume.</summary>
-    public string? CurrentPath { get; private set; } = "/";
+    public string? CurrentPath { get => Editor.Path; private set => Editor.Path = value; }
 
     public VolumeListing? Listing { get; private set; }
 
@@ -32,41 +29,8 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
 
     public string HelperImage => Browser.HelperImage;
 
-    /// <summary>The file shown, read for the editor.</summary>
-    public VolumeTextFile? TextFile { get; private set; }
-
-    /// <summary>After a failed save: what the user wrote, shown again so nothing is lost.</summary>
-    public string? Draft { get; private set; }
-
-    /// <summary>After a failed save: the version the draft was edited from.</summary>
-    public string? DraftVersion { get; private set; }
-
-    public string? SaveError { get; private set; }
-
-    /// <summary>The save failed because the file changed meanwhile: offer to overwrite it.</summary>
-    public bool Conflict { get; private set; }
-
-    /// <summary>The save failed because the text isn't valid JSON or YAML: offer to save it anyway.</summary>
-    public bool Invalid { get; private set; }
-
-    /// <summary>The syntax check of the text (after Validate or a refused save); null when it wasn't checked.</summary>
-    public IReadOnlyList<SyntaxProblem>? Problems { get; private set; }
-
-    /// <summary>Problems with a line, for the editor's gutter (<c>[{ line, message }]</c>).</summary>
-    public string Diagnostics => JsonSerializer.Serialize(
-        (Problems ?? []).Where(p => p.Line is not null).Select(p => new Diagnostic(p.Line!.Value, p.Message)),
-        DiagnosticJson.Default.IEnumerableDiagnostic);
-
-    /// <summary>The text the editor shows, and the version a save names.</summary>
-    public (string Text, string? Version)? Editor => Draft is not null ? (Draft, DraftVersion) : TextFile is { Text: { } text } ? (text, TextFile.Version) : null;
-
-    /// <summary>CodeMirror's highlighting for the file, by its extension.</summary>
-    public static string EditorLanguage(string path) => VolumeSyntax.Language(path) switch
-    {
-        "JSON" => "json",
-        "YAML" => "yaml",
-        _ => "text",
-    };
+    /// <summary>The text file shown, or the draft after a failed save.</summary>
+    public FileEditor Editor { get; } = new();
 
     public async Task<IActionResult> OnGetAsync(string? path, CancellationToken cancellationToken)
     {
@@ -87,7 +51,7 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
         {
             Listing = await Browser.ListAsync(Connection, client, VolumeName, CurrentPath, cancellationToken);
             if (Listing.Self.Kind == VolumeEntryKind.File)
-                TextFile = await Browser.ReadTextAsync(Connection, client, VolumeName, Listing.Self, cancellationToken);
+                Editor.TextFile = await Browser.ReadTextAsync(Connection, client, VolumeName, Listing.Self, cancellationToken);
         }
         catch (VolumeBrowserClosedException)
         {
@@ -141,11 +105,10 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
         var target = VolumePath.Normalize(path);
         if (target is null or "/")
             return NotFound();
-        CurrentPath = target;
-        Problems = VolumeSyntax.Check(target, content ?? "");
+        Editor.Check(target, content ?? "", version);
         if (Request.Headers.ContainsKey("HX-Request"))
-            return Partial("_FileCheck", this);
-        await ShowDraftAsync(target, content ?? "", version, cancellationToken);
+            return Partial("_FileCheck", Editor);
+        await ShowListingAsync(target, cancellationToken);
         return Page();
     }
 
@@ -165,53 +128,23 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
         AuditTrail.Target(HttpContext, $"{VolumeName}:{target}");
         content ??= "";
 
-        string error;
-        if (Client is not { } client || Volume is null)
+        var client = Volume is null ? null : Client;
+        if (await Editor.SaveAsync(target, content, version, overwrite, skipCheck,
+                client is null ? null : saveVersion => Browser.SaveTextAsync(Connection, client, VolumeName, target, content, saveVersion, cancellationToken),
+                ex => EngineFailures.IsFailure(ex, cancellationToken) ? $"Couldn't save {target}: {EngineFailures.Describe(ex, Connection)}" : null))
         {
-            error = "The engine is offline, so nothing was saved.";
+            Flash.Success(TempData, $"Saved {target}.");
+            return ToPath(target);
         }
-        else if (!skipCheck && VolumeSyntax.Check(target, content) is { Count: > 0 } problems)
-        {
-            Problems = problems;
-            Invalid = true;
-            error = $"It isn't valid {VolumeSyntax.Language(target)}, so it wasn't saved. Fix it, or save it with the errors if the program reading it expects that.";
-        }
-        else
-        {
-            try
-            {
-                await Browser.SaveTextAsync(Connection, client, VolumeName, target, content, overwrite ? null : version, cancellationToken);
-                Flash.Success(TempData, $"Saved {target}.");
-                return ToPath(target);
-            }
-            catch (VolumeFileChangedException ex)
-            {
-                Conflict = true;
-                error = ex.Message;
-            }
-            catch (VolumeBrowseException ex)
-            {
-                error = ex.Message;
-            }
-            catch (Exception ex) when (EngineFailures.IsFailure(ex, cancellationToken))
-            {
-                error = $"Couldn't save {target}: {EngineFailures.Describe(ex, Connection)}";
-            }
-        }
-
-        SaveError = error;
         // Marks the audit entry as failed.
-        ModelState.AddModelError(nameof(content), error);
-        await ShowDraftAsync(target, content, version, cancellationToken);
+        ModelState.AddModelError(nameof(content), Editor.SaveError!);
+        await ShowListingAsync(target, cancellationToken);
         return Page();
     }
 
-    /// <summary>Shows the page with the user's text in the editor, and the file's details when the browser is still open.</summary>
-    private async Task ShowDraftAsync(string target, string content, string? version, CancellationToken cancellationToken)
+    /// <summary>After a refused save or a Validate: the file's details, when the browser is still open.</summary>
+    private async Task ShowListingAsync(string target, CancellationToken cancellationToken)
     {
-        CurrentPath = target;
-        Draft = content;
-        DraftVersion = version;
         if (Client is not { } client || Volume is null || !BrowserOpen)
             return;
         try
@@ -235,7 +168,7 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
             {
                 Response.ContentType = "application/octet-stream";
                 Response.ContentLength = entry.Size;
-                Response.Headers.ContentDisposition = Attachment(entry.Name);
+                Response.Headers.ContentDisposition = Downloads.Attachment(entry.Name);
                 await data.CopyToAsync(Response.Body, cancellationToken);
             }, cancellationToken);
             return new EmptyResult();
@@ -259,7 +192,7 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
             await Browser.DownloadArchiveAsync(Connection, client, VolumeName, target, async archive =>
             {
                 Response.ContentType = "application/x-tar";
-                Response.Headers.ContentDisposition = Attachment(name + ".tar");
+                Response.Headers.ContentDisposition = Downloads.Attachment(name + ".tar");
                 await archive.CopyToAsync(Response.Body, cancellationToken);
             }, cancellationToken);
             return new EmptyResult();
@@ -273,13 +206,4 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
 
     private RedirectToPageResult ToPath(string path) =>
         RedirectToPage("/Engine/Volumes/Files", new { endpointId = EndpointId, volumeName = VolumeName, path = path == "/" ? null : path });
-
-    /// <summary>An attachment header that survives any file name: an ASCII fallback plus the UTF-8 name.</summary>
-    private static string Attachment(string fileName)
-    {
-        var ascii = new StringBuilder(fileName.Length);
-        foreach (var c in fileName)
-            ascii.Append(c is >= ' ' and < (char)127 and not '"' and not '\\' ? c : '_');
-        return new ContentDispositionHeaderValue("attachment") { FileName = ascii.ToString(), FileNameStar = fileName }.ToString();
-    }
 }

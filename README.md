@@ -148,7 +148,9 @@ Services created or changed here are pinned to the digest their tag points at, a
 
 To see a node's own containers, logs and terminals, enrol the agent on that node as an endpoint (the Docker Swarm install command runs one on every node). Node pages link to the endpoint that reaches them.
 
-### Volume file browser
+### File browsers
+
+A container's **Files** tab shows its files as the container sees them, volumes and bind mounts included. Listing and editing run `find` and `stat` inside the running container (as root, so nothing is hidden by permissions), without a helper. Text files open in the same editor as for volumes and are saved through the engine's archive API, keeping owner, permissions and line endings. Each path says where it lives: in a volume, in a bind mount, or in the container's writable layer, where changes are lost when the container is recreated. Read-only mounts and read-only root filesystems can be read but not saved. *Download a path* fetches any file or folder as a tar archive. It works on stopped containers and on images without `find` and `stat` (distroless, scratch), which can't be listed. The tab also lists the container's mounts, with links to each volume's own file browser.
 
 Browsing a volume's files starts a short-lived helper container that mounts the volume read-only, without a network. Text files up to 1 MiB (config, JSON, YAML and so on) open in an editor, with JSON and YAML highlighted and checked before they're saved; saving one starts a second helper that mounts the volume writable for that save only, keeps the file's owner, permissions and line endings, and refuses to overwrite changes made since you opened it. Both use `busybox:1.37`, pulled when missing. On hosts without internet access, set `Port__HelperImage` to an image the engine already has that provides `find` and `stat`.
 

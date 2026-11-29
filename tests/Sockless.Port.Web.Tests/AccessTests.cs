@@ -57,6 +57,9 @@ public sealed class AccessTests : IDisposable
     [InlineData("/endpoints/{0}/volumes/create")]
     [InlineData("/endpoints/{0}/images/build")]
     [InlineData("/endpoints/{0}/stacks/create")]
+    [InlineData("/endpoints/{0}/containers/web/console")]
+    [InlineData("/endpoints/{0}/containers/web/files")]
+    [InlineData("/endpoints/{0}/containers/web/files?handler=Archive&path=/etc")]
     public async Task A_viewer_gets_no_forms_for_changing_things(string path)
     {
         var (_, viewer) = await WithUserAsync(EndpointRole.Viewer);

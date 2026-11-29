@@ -94,6 +94,9 @@ public sealed record HostConfig
 
     public bool Privileged { get; init; }
     public bool AutoRemove { get; init; }
+
+    /// <summary>The container's own filesystem can't be written; only its read-write mounts can.</summary>
+    public bool ReadonlyRootfs { get; init; }
     public IReadOnlyDictionary<string, IReadOnlyList<PortBinding>?>? PortBindings { get; init; }
 }
 

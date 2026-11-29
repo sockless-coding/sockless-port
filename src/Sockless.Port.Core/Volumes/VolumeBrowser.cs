@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -83,30 +82,20 @@ public sealed class VolumeBrowser : IAsyncDisposable
     /// <param name="path">A path from <see cref="VolumePath.Normalize"/>.</param>
     public async Task<VolumeListing> ListAsync(EngineConnection connection, DockerClient client, string volume, string path, CancellationToken cancellationToken = default)
     {
-        var target = MountPath + (path == "/" ? "" : path);
-        // -maxdepth 1 without -mindepth: find prints the start point first, which says whether it's a directory.
-        // Links aren't followed (no -L), so a link can't lead outside the volume.
-        string[] command = ["find", target, "-maxdepth", "1", "-exec", "stat", "-c", StatOutput.Format, "{}", "+"];
-        var result = await RunAsync(connection, client, volume, command, cancellationToken);
-
-        var entries = StatOutput.Parse(result.Stdout, MountPath).ToList();
-        var self = entries.FirstOrDefault(e => e.Path == path);
-        if (self is null)
+        var helper = await HelperAsync(connection, client, volume, create: false, cancellationToken);
+        try
         {
-            throw new VolumeBrowseException(result.Stderr.Contains("No such file", StringComparison.Ordinal)
+            var (listing, result) = await FileOperations.ListAsync(client, helper, MountPath, path, user: null, cancellationToken);
+            return listing ?? throw new VolumeBrowseException(result.Stderr.Contains("No such file", StringComparison.Ordinal)
                 ? $"{path} doesn't exist in {volume}."
-                : $"Couldn't read {path}: {FirstLine(result.Stderr) ?? "the helper printed nothing."}");
+                : $"Couldn't read {path}: {FileOperations.FirstLine(result.Stderr) ?? "the helper printed nothing."}");
         }
-        entries.Remove(self);
-
-        var listed = entries
-            .OrderBy(e => e.Kind != VolumeEntryKind.Directory)
-            .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(e => e.Name, StringComparer.Ordinal)
-            .ToList();
-        var truncated = result.Truncated || listed.Count > MaxEntries;
-        return new VolumeListing(path, self, self.Kind == VolumeEntryKind.Directory ? listed.Take(MaxEntries).ToList() : [], truncated,
-            result.ExitCode is not 0 && !result.Truncated ? FirstLine(result.Stderr) : null);
+        catch (DockerApiException ex) when (ex.IsNotFound || ex.IsConflict)
+        {
+            // Removed or stopped behind our back (another instance's cleanup, an engine restart).
+            _helpers.TryRemove((connection.Id, volume), out _);
+            throw new VolumeBrowserClosedException();
+        }
     }
 
     /// <summary>
@@ -121,12 +110,7 @@ public sealed class VolumeBrowser : IAsyncDisposable
             throw new VolumeBrowseException($"{path} isn't a regular file, so it can't be downloaded as one.");
 
         var helper = await HelperAsync(connection, client, volume, create: false, cancellationToken);
-        await using var archive = await client.GetArchiveAsync(helper, MountPath + path, cancellationToken);
-        await using var tar = new TarReader(archive);
-        var entry = await tar.GetNextEntryAsync(copyData: false, cancellationToken);
-        if (entry is not { EntryType: TarEntryType.RegularFile or TarEntryType.V7RegularFile, DataStream: { } data })
-            throw new VolumeBrowseException($"{path} changed while it was being read. Try again.");
-        await write(listing.Self with { Size = entry.Length }, data);
+        await FileOperations.DownloadFileAsync(client, helper, MountPath, path, (size, data) => write(listing.Self with { Size = size }, data), cancellationToken);
     }
 
     /// <summary>Hands a directory (or file) to <paramref name="write"/> as an uncompressed tar stream, as <c>docker cp</c> would.</summary>
@@ -151,7 +135,7 @@ public sealed class VolumeBrowser : IAsyncDisposable
             return new VolumeTextFile(entry, null, null, VolumeText.TooLarge);
 
         var helper = await HelperAsync(connection, client, volume, create: false, cancellationToken);
-        var bytes = await ReadBytesAsync(client, helper, entry.Path, cancellationToken);
+        var bytes = await FileOperations.ReadBytesAsync(client, helper, MountPath, entry.Path, cancellationToken);
         var (text, notEditable) = VolumeText.Decode(bytes);
         return new VolumeTextFile(entry with { Size = bytes.Length }, text, text is null ? null : VolumeText.Version(bytes), notEditable);
     }
@@ -180,50 +164,9 @@ public sealed class VolumeBrowser : IAsyncDisposable
             var helper = await StartHelperAsync(client, volume, readOnly: false, WriterLifetime, cancellationToken);
             try
             {
-                var target = MountPath + path;
-                // No -L: a link is described, never followed (it could point outside the volume).
-                var stat = await client.RunExecAsync(helper, ["stat", "-c", "%F|%u|%g|%a", target], maxOutputBytes: 64 * 1024,
-                    timeout: TimeSpan.FromSeconds(30), cancellationToken);
-                var fields = stat.Stdout.Trim().Split('|');
-                if (stat.ExitCode is not 0 || fields.Length != 4)
-                {
-                    throw new VolumeBrowseException(stat.Stderr.Contains("No such file", StringComparison.Ordinal)
-                        ? $"{path} doesn't exist in {volume} any more."
-                        : $"Couldn't read {path}: {FirstLine(stat.Stderr) ?? (stat.ExitCode is null
-                            ? "the engine didn't say how the helper's command ended. Try again."
-                            : "the helper printed nothing.")}");
-                }
-                if (fields[0] is not ("regular file" or "regular empty file")
-                    || !int.TryParse(fields[1], System.Globalization.CultureInfo.InvariantCulture, out var uid)
-                    || !int.TryParse(fields[2], System.Globalization.CultureInfo.InvariantCulture, out var gid)
-                    || fields[3] is not { Length: > 0 and <= 4 } octal || !octal.All(c => c is >= '0' and <= '7'))
-                    throw new VolumeBrowseException($"{path} isn't a regular file any more, so it wasn't saved.");
-                var mode = (UnixFileMode)Convert.ToInt32(fields[3], 8);
-
-                var current = await ReadBytesAsync(client, helper, path, cancellationToken);
-                if (version is not null && VolumeText.Version(current) != version)
-                    throw new VolumeFileChangedException(path);
-                var bytes = VolumeText.Encode(text, current);
-                if (bytes.Length > VolumeText.MaxBytes)
-                    throw new VolumeBrowseException($"The edited file is larger than {VolumeText.MaxBytes / 1024 / 1024} MiB, so it wasn't saved.");
-
-                using var tar = new MemoryStream();
-                await using (var writer = new TarWriter(tar, TarEntryFormat.Pax, leaveOpen: true))
-                {
-                    await writer.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, VolumePath.Name(path))
-                    {
-                        Mode = mode,
-                        Uid = uid,
-                        Gid = gid,
-                        ModificationTime = _time.GetUtcNow(),
-                        DataStream = new MemoryStream(bytes),
-                    }, cancellationToken);
-                }
-                tar.Position = 0;
-                var parent = VolumePath.Parent(path)!;
-                await client.PutArchiveAsync(helper, MountPath + (parent == "/" ? "" : parent), tar, cancellationToken);
+                var saved = await FileOperations.WriteTextAsync(client, helper, MountPath, path, text, version, volume, user: null, _time.GetUtcNow(), cancellationToken);
                 _logger.LogInformation("Saved {Path} in volume {Volume} on endpoint {Endpoint}", path, volume, connection.Id);
-                return VolumeText.Version(bytes);
+                return saved;
             }
             finally
             {
@@ -234,22 +177,6 @@ public sealed class VolumeBrowser : IAsyncDisposable
         {
             gate.Release();
         }
-    }
-
-    /// <summary>A regular file's bytes, up to one more than <see cref="VolumeText.MaxBytes"/> (enough to tell it's too large).</summary>
-    private static async Task<byte[]> ReadBytesAsync(DockerClient client, string helper, string path, CancellationToken cancellationToken)
-    {
-        await using var archive = await client.GetArchiveAsync(helper, MountPath + path, cancellationToken);
-        await using var tar = new TarReader(archive);
-        var entry = await tar.GetNextEntryAsync(copyData: false, cancellationToken);
-        if (entry is not { EntryType: TarEntryType.RegularFile or TarEntryType.V7RegularFile })
-            throw new VolumeBrowseException($"{path} changed while it was being read. Try again.");
-        // An empty file's entry has no data stream.
-        if (entry.DataStream is not { } data || entry.Length == 0)
-            return [];
-        var buffer = new byte[Math.Min(entry.Length, VolumeText.MaxBytes + 1)];
-        var read = await data.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken);
-        return read == buffer.Length ? buffer : buffer[..read];
     }
 
     // ---------------------------------------------------------------- helpers
@@ -281,21 +208,6 @@ public sealed class VolumeBrowser : IAsyncDisposable
             await ReleaseAsync(connection, client, key.Volume, cancellationToken);
         foreach (var leftover in await client.ListContainersAsync(HelperFilter(null), cancellationToken: cancellationToken))
             await RemoveAsync(client, leftover.Id);
-    }
-
-    private async Task<ExecResult> RunAsync(EngineConnection connection, DockerClient client, string volume, string[] command, CancellationToken cancellationToken)
-    {
-        var helper = await HelperAsync(connection, client, volume, create: false, cancellationToken);
-        try
-        {
-            return await client.RunExecAsync(helper, command, maxOutputBytes: 1024 * 1024, timeout: TimeSpan.FromSeconds(30), cancellationToken);
-        }
-        catch (DockerApiException ex) when (ex.IsNotFound || ex.IsConflict)
-        {
-            // Removed or stopped behind our back (another instance's cleanup, an engine restart).
-            _helpers.TryRemove((connection.Id, volume), out _);
-            throw new VolumeBrowserClosedException();
-        }
     }
 
     /// <summary>The helper container for a volume: reused while fresh, otherwise (with <paramref name="create"/>) created and started.</summary>
@@ -455,9 +367,6 @@ public sealed class VolumeBrowser : IAsyncDisposable
     {
         ["label"] = volume is null ? [$"{ContainerLabels.Helper}={HelperKind}"] : [$"{ContainerLabels.Helper}={HelperKind}", $"{VolumeLabel}={volume}"],
     };
-
-    private static string? FirstLine(string text) =>
-        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
 
     public async ValueTask DisposeAsync()
     {

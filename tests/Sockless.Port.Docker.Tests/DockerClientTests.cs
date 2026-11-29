@@ -50,6 +50,22 @@ public sealed class DockerClientTests
     }
 
     [Fact]
+    public async Task Podmans_improper_state_is_a_conflict_as_on_docker()
+    {
+        // Podman 6.2's answer to an exec in a stopped container, captured from quay.io/podman/stable.
+        var handler = new FakeEngineHandler(r => r.RequestUri!.AbsolutePath == "/version"
+            ? FakeEngineHandler.Version("1.51")
+            : FakeEngineHandler.Json("""{"cause":"container state improper","message":"can only create exec sessions on running containers: container state improper","response":500}""",
+                HttpStatusCode.InternalServerError));
+        using var client = await FakeEngineHandler.ConnectAsync(handler);
+
+        var error = await Assert.ThrowsAsync<DockerApiException>(() => client.RunExecAsync("web", ["ls"], cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.True(error.IsConflict);
+        Assert.Equal("can only create exec sessions on running containers: container state improper", error.Message);
+    }
+
+    [Fact]
     public async Task Non_json_errors_keep_the_body_text()
     {
         var handler = new FakeEngineHandler(r => r.RequestUri!.AbsolutePath == "/version"

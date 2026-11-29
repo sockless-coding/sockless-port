@@ -177,13 +177,14 @@ public sealed partial class DockerClient
     /// exec: the engine streams multiplexed frames in the response and closes it when the command ends).
     /// </summary>
     /// <param name="maxOutputBytes">Stop reading once stdout and stderr together reach this; the result is then <see cref="ExecResult.Truncated"/>.</param>
+    /// <param name="user">Who runs it (<c>0</c> for root); the container's own user when null.</param>
     /// <remarks>The exit code is null when the output was truncated, or when the engine didn't record it within <see cref="ExitCodeWait"/>.</remarks>
     public async Task<ExecResult> RunExecAsync(string containerId, IReadOnlyList<string> command, int maxOutputBytes = 4 * 1024 * 1024,
-        TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        TimeSpan? timeout = null, CancellationToken cancellationToken = default, string? user = null)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(timeout ?? _requestTimeout);
-        var execId = await CreateExecAsync(containerId, new ExecCreateRequest { Cmd = command, AttachStdin = false, Tty = false }, cts.Token);
+        var execId = await CreateExecAsync(containerId, new ExecCreateRequest { Cmd = command, AttachStdin = false, Tty = false, User = user }, cts.Token);
 
         // Fixed-length body: see StartExecAsync.
         var start = new StringContent(

@@ -102,6 +102,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ImageUpdates>();
         services.AddHostedService<ImageUpdateSchedule>();
         services.AddSingleton<VolumeBrowser>();
+        services.AddSingleton<Containers.ContainerFiles>();
         services.AddSingleton<TrivyCli>();
         services.AddSingleton<ImageScans>();
         services.AddSingleton<Overview.EndpointSummaries>();

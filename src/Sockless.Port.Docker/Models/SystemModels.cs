@@ -144,6 +144,9 @@ internal sealed record ErrorResponse
 {
     public string? Message { get; init; }
 
+    /// <summary>Podman's kind of error, e.g. <c>container state improper</c>; Docker sends none.</summary>
+    public string? Cause { get; init; }
+
     /// <summary>
     /// Libpod's pod actions answer a partial failure (409) with per-container errors and no message:
     /// strings on Podman 6. Anything other than strings is reported without detail.

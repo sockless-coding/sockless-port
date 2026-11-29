@@ -20,6 +20,7 @@ public sealed partial class DetailModel(EngineConnections connections, RegistryC
         ("logs", "/Engine/Containers/Logs", "Logs"),
         ("stats", "/Engine/Containers/Stats", "Stats"),
         ("console", "/Engine/Containers/Console", "Console"),
+        ("files", "/Engine/Containers/Files", "Files"),
         ("inspect", "/Engine/Containers/Inspect", "Inspect"),
     ];
 

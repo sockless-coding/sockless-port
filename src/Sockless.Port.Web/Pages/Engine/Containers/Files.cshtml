@@ -1,0 +1,204 @@
+@page "/endpoints/{endpointId:int}/containers/{containerId}/files"
+@model Sockless.Port.Web.Pages.Engine.Containers.FilesModel
+@using Sockless.Port.Containers
+@using Sockless.Port.Volumes
+@using Sockless.Port.Web.Infrastructure
+@{
+    ViewData["Title"] = $"{Model.DisplayName} files";
+    var path = Model.CurrentPath ?? "/";
+    string? PathArg(string p) => p == "/" ? null : p;
+    string PageUrl(string? handler, string p) =>
+        Url.Page("/Engine/Containers/Files", handler, new { endpointId = Model.EndpointId, containerId = Model.ContainerId, path = PathArg(p) })!;
+    var mounts = Model.Container?.Mounts ?? [];
+    string? MountBadge(VolumeEntry entry) => mounts.FirstOrDefault(m => m.Destination == entry.Path) is { } m
+        ? m.Type switch { "volume" => "Volume", "bind" => "Bind mount", "tmpfs" => "tmpfs", _ => "Mount" }
+        : null;
+    var view = new FileListingView(Model.DisplayName, path, Model.Listing, p => PageUrl(null, p), p => PageUrl("Download", p), p => PageUrl("Archive", p),
+        e => Model.Writable(e.Path), MountBadge, FollowsLinks: true, Model.LinkTarget,
+        NotEditable: Model.Editor.Content is null ? Model.Editor.TextFile?.NotEditable : null);
+    var mount = Model.CurrentMount;
+    var writable = Model.Writable(path);
+    var where = mount switch
+    {
+        { Type: "volume", Name: { } volume } => $"into the volume {VolumePageModel.ShortName(volume)}: every container using it sees the change at once.",
+        { Type: "bind", Source: { } source } => $"into {source} on the host.",
+        { Type: "tmpfs" } => "into a tmpfs mount, in memory: it's gone when the container stops.",
+        not null => "into the mount at " + mount.Destination + ".",
+        null => "into the container's writable layer. It stays while the container exists, but recreating it (an update, a stack redeploy) " +
+                "starts again from the image, so keep lasting changes in a volume.",
+    };
+    var hint = $"Saved as UTF-8 with the file's line endings, owner and permissions, {where} Most programs read their configuration only when they start: restart the container to apply it.";
+    var readOnly = writable ? null : mount is not null
+        ? $"It's in a read-only mount ({mount.Destination}), so it can only be read here."
+        : "The container's root filesystem is read-only, so files outside its read-write mounts can only be read here.";
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <partial name="_ContainerHeader" model="Model" />
+
+    @* After a failed save the draft shows even when the engine went offline, so the edits aren't lost. *@
+    @if (Model.Container is not null || Model.Editor.Draft is not null)
+    {
+        <section class="card" aria-labelledby="files-title">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <h3 id="files-title" class="section-title mb-0">Files</h3>
+                @if (Model.Listing?.Self.Kind is VolumeEntryKind.Directory)
+                {
+                    <a href="@PageUrl("Archive", path)" class="btn-soft" hx-boost="false" download>
+                        <icon name="arrow-down-tray" class="h-4 w-4" /> Download @(path == "/" ? "everything" : "this folder") (.tar)
+                    </a>
+                }
+            </div>
+
+            <partial name="_FilePath" model="view" />
+
+            @if (Model.Container is not null && !Model.IsRunning)
+            {
+                <div class="empty-state">
+                    <icon name="folder" class="h-12 w-12" stroke-width="1.5" />
+                    <p class="text-base text-heading">The container isn't running</p>
+                    <p class="max-w-xl text-secondary">
+                        Listing and editing its files runs <span class="font-mono">find</span> and <span class="font-mono">stat</span> inside it,
+                        so it has to be running. You can still download a path below, and browse its volumes from their own pages.
+                    </p>
+                </div>
+            }
+            else if (Model.BrowseError is not null)
+            {
+                <div class="callout @(Model.Unavailable ? "" : "danger")" role="@(Model.Unavailable ? null : "alert")">
+                    <icon name="@(Model.Unavailable ? "information-circle" : "exclamation-triangle")" class="h-5 w-5" />
+                    <p>
+                        @Model.BrowseError
+                        @if (!Model.Unavailable && path != "/")
+                        {
+                            <a href="@PageUrl(null, "/")" class="hover:underline">Back to the top</a>
+                        }
+                    </p>
+                </div>
+            }
+            else if (Model.Listing is not null)
+            {
+                <p class="mb-4 text-xs text-secondary">
+                    @if (mount is { Type: "volume", Name: { } volumeName })
+                    {
+                        <text>In the volume </text><a asp-page="/Engine/Volumes/Detail" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@volumeName"
+                                                     class="font-mono hover:underline">@VolumePageModel.ShortName(volumeName)</a><text>, mounted at </text><span class="font-mono">@mount.Destination</span><text> @(mount.ReadWrite ? "read-write" : "read-only").</text>
+                    }
+                    else if (mount is { Type: "bind" })
+                    {
+                        <text>In a bind mount of </text><span class="font-mono">@mount.Source</span><text> from the host, at </text><span class="font-mono">@mount.Destination</span><text> @(mount.ReadWrite ? "read-write" : "read-only").</text>
+                    }
+                    else if (mount is not null)
+                    {
+                        <text>In a @(mount.Type ?? "") mount at </text><span class="font-mono">@mount.Destination</span><text> @(mount.ReadWrite ? "read-write" : "read-only").</text>
+                    }
+                    else
+                    {
+                        <text>In the container's own filesystem@(writable ? ": changes are lost when it's recreated." : ", which is read-only.")</text>
+                    }
+                </p>
+                <partial name="_FileListing" model="view" />
+            }
+
+            <partial name="_FileEditor" model="@(new FileEditorView(Model.Editor,
+                Url.Page("/Engine/Containers/Files", "Save", new { endpointId = Model.EndpointId, containerId = Model.ContainerId })!,
+                Url.Page("/Engine/Containers/Files", "Validate", new { endpointId = Model.EndpointId, containerId = Model.ContainerId })!,
+                PageUrl(null, path), hint, readOnly))" />
+        </section>
+
+        @if (Model.Container is not null)
+        {
+            <section class="card mt-6" aria-labelledby="download-title">
+                <h3 id="download-title" class="section-title">Download a path</h3>
+                <p class="mb-3 text-secondary">
+                    Any file or folder as a tar archive, as <span class="font-mono">docker cp</span> makes it. This needs no tools in the image
+                    and works while the container is stopped.
+                </p>
+                <form method="get" action="@Url.Page("/Engine/Containers/Files", new { endpointId = Model.EndpointId, containerId = Model.ContainerId })"
+                      hx-boost="false" class="flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="handler" value="Archive" />
+                    <div class="field min-w-[16rem] flex-1">
+                        <label for="download-path">Path in the container</label>
+                        <input id="download-path" name="path" value="@path" class="font-mono" autocomplete="off" spellcheck="false" required />
+                    </div>
+                    <button type="submit" class="btn-soft"><icon name="arrow-down-tray" class="h-4 w-4" /> Download (.tar)</button>
+                </form>
+            </section>
+
+            <section class="card mt-6" aria-labelledby="mounts-title">
+                <h3 id="mounts-title" class="section-title">Volumes and mounts</h3>
+                @if (mounts.Count == 0)
+                {
+                    <p class="text-secondary">No volumes or bind mounts: everything is in the container's own filesystem.</p>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Destination</th>
+                                    <th scope="col">Type</th>
+                                    <th scope="col">Source</th>
+                                    <th scope="col">Access</th>
+                                    <th scope="col" class="num"><span class="sr-only">Actions</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var m in mounts.OrderBy(m => m.Destination, StringComparer.Ordinal))
+                                {
+                                    var destination = VolumePath.Normalize(m.Destination);
+                                    <tr>
+                                        <th scope="row" class="break-all font-mono text-xs">
+                                            @if (Model.IsRunning && destination is not null)
+                                            {
+                                                <a href="@PageUrl(null, destination)" class="hover:underline">@m.Destination</a>
+                                            }
+                                            else
+                                            {
+                                                @m.Destination
+                                            }
+                                        </th>
+                                        <td><span class="badge-stat">@(m.Type ?? "—")</span></td>
+                                        <td class="break-all font-mono text-xs">
+                                            @if (m.Type == "volume" && m.Name is { } volume)
+                                            {
+                                                <a asp-page="/Engine/Volumes/Detail" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@volume" class="hover:underline">@VolumePageModel.ShortName(volume)</a>
+                                            }
+                                            else
+                                            {
+                                                @m.Source
+                                            }
+                                        </td>
+                                        <td>@(m.ReadWrite ? "Read-write" : "Read-only")</td>
+                                        <td class="num">
+                                            <div class="flex justify-end gap-2">
+                                                @if (Model.IsRunning && destination is not null)
+                                                {
+                                                    <a href="@PageUrl(null, destination)" class="btn-soft" aria-label="Browse @m.Destination in the container">
+                                                        <icon name="folder" class="h-4 w-4" /> Browse
+                                                    </a>
+                                                }
+                                                @if (m.Type == "volume" && m.Name is { } volumeName)
+                                                {
+                                                    <a asp-page="/Engine/Volumes/Files" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@volumeName"
+                                                       class="btn-soft" aria-label="Open the volume @VolumePageModel.ShortName(volumeName) in the volume file browser">
+                                                        <icon name="circle-stack" class="h-4 w-4" /> Volume files
+                                                    </a>
+                                                }
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="mt-3 text-xs text-secondary">
+                        Browse shows a mount as the container sees it, and works only while it runs. The volume file browser reads the volume
+                        through a helper container instead, so it works while this one is stopped.
+                    </p>
+                }
+            </section>
+        }
+    }
+</div>

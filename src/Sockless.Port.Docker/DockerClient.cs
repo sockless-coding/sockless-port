@@ -228,24 +228,30 @@ public sealed partial class DockerClient : IDisposable
             return;
 
         string message;
+        var status = response.StatusCode;
         try
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            message = TryReadMessage(body) ?? (string.IsNullOrWhiteSpace(body) ? response.ReasonPhrase ?? "Request failed." : body.Trim());
+            var error = TryReadError(body);
+            message = error?.Describe() ?? (string.IsNullOrWhiteSpace(body) ? response.ReasonPhrase ?? "Request failed." : body.Trim());
+            // Podman answers a container in the wrong state (an exec in a stopped one) with 500
+            // where Docker answers 409, so IsConflict means the same on both.
+            if (status == System.Net.HttpStatusCode.InternalServerError && error?.Cause == "container state improper")
+                status = System.Net.HttpStatusCode.Conflict;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
             message = response.ReasonPhrase ?? "Request failed.";
         }
 
-        throw new DockerApiException(response.StatusCode, message, path);
+        throw new DockerApiException(status, message, path);
     }
 
-    private static string? TryReadMessage(string body)
+    private static ErrorResponse? TryReadError(string body)
     {
         try
         {
-            return JsonSerializer.Deserialize(body, Json.ErrorResponse)?.Describe();
+            return JsonSerializer.Deserialize(body, Json.ErrorResponse);
         }
         catch (JsonException)
         {

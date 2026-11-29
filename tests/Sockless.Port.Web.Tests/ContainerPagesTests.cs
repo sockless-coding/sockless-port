@@ -16,6 +16,8 @@ public sealed class ContainerPagesTests : IDisposable
     [InlineData("/endpoints/1/containers/web/logs")]
     [InlineData("/endpoints/1/containers/web/stats")]
     [InlineData("/endpoints/1/containers/web/console")]
+    [InlineData("/endpoints/1/containers/web/files")]
+    [InlineData("/endpoints/1/containers/web/files?path=/etc")]
     [InlineData("/endpoints/1/containers/web/inspect")]
     public async Task Pages_render_the_offline_explanation(string path)
     {
@@ -95,5 +97,47 @@ public sealed class ContainerPagesTests : IDisposable
         // Razor encodes '+' in the base64 nonce as &#x2B;; browsers decode attributes, so compare decoded.
         Assert.Contains($"name=\"csp-style-nonce\" content=\"{nonce}\"", System.Net.WebUtility.HtmlDecode(html));
         Assert.DoesNotContain("unsafe-inline", policy);
+    }
+
+    [Fact]
+    public async Task A_file_save_while_offline_keeps_the_edits()
+    {
+        var browser = await _factory.CreateSignedInBrowserAsync();
+        await _factory.WaitForStateAsync<Sockless.Port.Engines.EndpointOffline>();
+        var csrf = await PortFactory.GetAntiforgeryTokenAsync(browser, "/registries");
+        var ct = TestContext.Current.CancellationToken;
+
+        var post = await browser.PostAsync("/endpoints/1/containers/web/files?handler=Save",
+            PortFactory.Form(csrf, new() { ["path"] = "/etc/app.json", ["content"] = "{\"edited\": \"<yes>\"}", ["version"] = "abc" }), ct);
+
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+        var html = WebUtility.HtmlDecode(await post.Content.ReadAsStringAsync(ct));
+        Assert.Contains("The engine is offline, so nothing was saved.", html);
+        Assert.Contains("{\"edited\": \"<yes>\"}</textarea>", html);
+        Assert.Contains("data-code-editor=\"json\"", html);
+        Assert.Contains("action=\"/endpoints/1/containers/web/files?handler=Save\"", html);
+
+        var root = await browser.PostAsync("/endpoints/1/containers/web/files?handler=Save", PortFactory.Form(csrf, new() { ["path"] = "/", ["content"] = "" }), ct);
+        Assert.Equal(HttpStatusCode.NotFound, root.StatusCode);
+        var download = await browser.GetAsync("/endpoints/1/containers/web/files?handler=Download&path=/etc/hosts", ct);
+        Assert.Equal(HttpStatusCode.NotFound, download.StatusCode);
+    }
+
+    [Fact]
+    public async Task File_validation_answers_htmx_without_an_engine()
+    {
+        var browser = await _factory.CreateSignedInBrowserAsync();
+        var csrf = await PortFactory.GetAntiforgeryTokenAsync(browser, "/registries");
+        var ct = TestContext.Current.CancellationToken;
+
+        var htmx = new HttpRequestMessage(HttpMethod.Post, "/endpoints/1/containers/web/files?handler=Validate")
+        {
+            Content = PortFactory.Form(csrf, new() { ["path"] = "/etc/app.yml", ["content"] = "a: 1\na: 2\n" }),
+        };
+        htmx.Headers.Add("HX-Request", "true");
+        var fragment = WebUtility.HtmlDecode(await (await browser.SendAsync(htmx, ct)).Content.ReadAsStringAsync(ct));
+
+        Assert.StartsWith("<div id=\"file-check\"", fragment.TrimStart());
+        Assert.Contains("Not valid YAML", fragment);
     }
 }

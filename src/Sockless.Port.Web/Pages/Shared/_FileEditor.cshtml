@@ -1,0 +1,80 @@
+@* The text file editor of the volume and container file browsers. Model: FileEditorView; renders nothing without content to edit. *@
+@model Sockless.Port.Web.Infrastructure.FileEditorView
+@using Sockless.Port.Volumes
+@using Sockless.Port.Web.Infrastructure
+@{
+    var editor = Model.Editor;
+}
+@if (editor.Content is (var text, var version) && editor.Path is { } filePath)
+{
+    var fileName = VolumePath.Name(filePath);
+    var syntax = VolumeSyntax.Language(filePath);
+    <form method="post" action="@Model.SaveUrl" asp-antiforgery="true" class="mt-6 space-y-3" aria-labelledby="content-title">
+        <input type="hidden" name="path" value="@filePath" />
+        <input type="hidden" name="version" value="@version" />
+        <h4 id="content-title" class="section-title mb-0"><label for="file-content">Contents</label></h4>
+        @if (editor.SaveError is not null)
+        {
+            <div class="callout danger" role="alert">
+                <icon name="exclamation-triangle" class="h-5 w-5" />
+                <p>
+                    @editor.SaveError
+                    @if (editor.Conflict)
+                    {
+                        <span>Save anyway to replace the newer version with yours, or</span>
+                        <a href="@Model.ReopenUrl" class="hover:underline">open it again</a><span> to see it (your edits will be lost).</span>
+                    }
+                </p>
+            </div>
+        }
+        @if (Model.ReadOnly is not null)
+        {
+            <div class="callout">
+                <icon name="information-circle" class="h-5 w-5" />
+                <p>@Model.ReadOnly</p>
+            </div>
+        }
+        @if (syntax is not null)
+        {
+            <partial name="_FileCheck" model="editor" />
+        }
+        <div class="code-editor">
+            <textarea id="file-content" name="content" class="code-input" rows="24" spellcheck="false" autocomplete="off"
+                      aria-describedby="content-hint" data-code-editor="@FileEditor.Language(filePath)" readonly="@(Model.ReadOnly is not null)">
+@text</textarea>
+        </div>
+        <p class="hint text-xs text-secondary" id="content-hint">
+            @if (syntax is not null)
+            {
+                <text>Checked as @syntax before it's saved.</text>
+            }
+            @Model.Hint
+        </p>
+        <div class="flex flex-wrap items-center gap-2" sp-can="write">
+            @if (syntax is not null)
+            {
+                <button type="submit" class="btn-soft" formaction="@Model.ValidateUrl" hx-post="@Model.ValidateUrl" hx-target="#file-check" hx-swap="outerHTML">
+                    <icon name="document-check" class="h-4 w-4" /> Validate
+                </button>
+            }
+            @if (Model.ReadOnly is null)
+            {
+                <button type="submit" class="btn-primary"><icon name="arrow-down-on-square" class="h-4 w-4" /> Save @fileName</button>
+                @if (editor.Invalid)
+                {
+                    <button type="submit" name="skipCheck" value="true" class="btn-soft danger"
+                            data-confirm="Save @fileName even though it isn't valid @syntax?">
+                        <icon name="exclamation-triangle" class="h-4 w-4" /> Save with errors
+                    </button>
+                }
+                @if (editor.Conflict)
+                {
+                    <button type="submit" name="overwrite" value="true" class="btn-soft danger"
+                            data-confirm="Replace the newer @fileName with your version?">
+                        <icon name="exclamation-triangle" class="h-4 w-4" /> Save anyway
+                    </button>
+                }
+            }
+        </div>
+    </form>
+}
