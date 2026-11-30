@@ -1,0 +1,13 @@
+@page "/endpoints/{endpointId:int}/stacks/{stackName}/backups"
+@model Sockless.Port.Web.Pages.Engine.Stacks.BackupsModel
+@{
+    ViewData["Title"] = $"{Model.StackName}: snapshots and backups";
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <partial name="_StackHeader" model="Model" />
+    @if (Model.View is { } view)
+    {
+        <partial name="_VolumeSets" model="view" />
+    }
+</div>

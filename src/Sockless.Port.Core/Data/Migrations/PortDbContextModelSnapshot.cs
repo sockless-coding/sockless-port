@@ -15,7 +15,7 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125191926_AddMaintenance";
+    public override string LastMigrationId => "20261130172507_AddVolumeSnapshotsAndBackups";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -411,6 +411,10 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("StartedAt")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(255)
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Summary")
@@ -1003,6 +1007,47 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("TemplateSources");
             });
 
+        modelBuilder.Entity("Sockless.Port.Volumes.VolumeSchedule", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("BackupIntervalHours")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("BackupKeep")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("EndpointId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("SnapshotIntervalHours")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("SnapshotKeep")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("StopContainers")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("UpdatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("VolumeName")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EndpointId", "VolumeName")
+                    .IsUnique();
+
+                b.ToTable("VolumeSchedules");
+            });
+
         modelBuilder.Entity("Sockless.Port.Vulnerabilities.AcceptedRisk", b =>
             {
                 b.Property<int>("Id")
@@ -1320,6 +1365,15 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Sockless.Port.Stacks.StackDefinition", null)
                     .WithOne()
                     .HasForeignKey("Sockless.Port.Stacks.StackRepository", "StackId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Sockless.Port.Volumes.VolumeSchedule", b =>
+            {
+                b.HasOne("Sockless.Port.Engines.EngineEndpoint", null)
+                    .WithMany()
+                    .HasForeignKey("EndpointId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

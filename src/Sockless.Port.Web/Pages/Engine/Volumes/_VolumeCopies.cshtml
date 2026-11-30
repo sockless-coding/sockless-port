@@ -1,0 +1,165 @@
+@model Sockless.Port.Web.Pages.Engine.Volumes.BackupsModel
+@using Sockless.Port.Volumes
+@* A volume's snapshots and backups. Live: refreshes on engine events (snapshots are volumes) and background work (backups, restores). *@
+@{
+    var refreshUrl = Url.Page("/Engine/Volumes/Backups", "Lists", new { endpointId = Model.EndpointId, volumeName = Model.VolumeName });
+    var name = VolumePageModel.ShortName(Model.VolumeName);
+    var isSnapshot = Model.SnapshotOf is not null;
+    static string Why(SnapshotReason reason) => reason switch
+    {
+        SnapshotReason.Schedule => "Scheduled",
+        SnapshotReason.BeforeRestore => "Before a restore",
+        _ => "By hand",
+    };
+    // "stack-web" → "With the stack web".
+    static string? With(string? group) => group?.Split('-', 2) is [var kind, var name] ? $"With the {kind} {name}" : null;
+}
+<div id="volume-copies" class="space-y-6" hx-get="@refreshUrl" hx-trigger="engine-changed from:body, work-changed from:body" hx-swap="outerHTML">
+    @if (Model.Busy)
+    {
+        <div class="callout info" role="status">
+            <icon name="arrow-path" class="h-5 w-5" />
+            <p>A snapshot, backup or restore of @name is running. The list of background tasks in the top bar shows how far it got.</p>
+        </div>
+    }
+
+    @if (!isSnapshot)
+    {
+        <section aria-labelledby="snapshots-title">
+            <h3 id="snapshots-title" class="section-title">Snapshots</h3>
+            @if (Model.ListError is not null)
+            {
+                <div class="callout danger" role="alert">
+                    <icon name="exclamation-triangle" class="h-5 w-5" />
+                    <p>@Model.ListError</p>
+                </div>
+            }
+            else if (Model.Client is null)
+            {
+                <p class="text-secondary">Snapshots are volumes on @Model.Connection.Name, which is offline. Its backups below can be restored on another endpoint.</p>
+            }
+            else if (Model.Snapshots.Count == 0)
+            {
+                <p class="text-secondary">No snapshots of @name yet.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <caption class="sr-only">Snapshots of @name, newest first</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Snapshot</th>
+                                <th scope="col">Taken</th>
+                                <th scope="col">Why</th>
+                                <th scope="col" class="num"><span class="sr-only">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var snapshot in Model.Snapshots)
+                            {
+                                <tr>
+                                    <th scope="row" class="break-all font-mono text-xs font-normal">
+                                        <a asp-page="/Engine/Volumes/Detail" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@snapshot.Name" class="hover:underline">@snapshot.Name</a>
+                                    </th>
+                                    <td class="whitespace-nowrap" title="@Format.Timestamp(snapshot.TakenAt)">@Format.Relative(snapshot.TakenAt, Model.Now)</td>
+                                    <td>
+                                        <span class="badge-stat">@Why(snapshot.Reason)</span>
+                                        @if (With(snapshot.Group) is { } with)
+                                        {
+                                            <span class="badge-stat">@with</span>
+                                        }
+                                    </td>
+                                    <td class="num">
+                                        <div class="flex justify-end gap-2">
+                                            <a asp-page="/Engine/Volumes/Restore" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName"
+                                               asp-route-snapshot="@snapshot.Name" class="btn-soft" aria-label="Restore @snapshot.Name">
+                                                <icon name="arrow-uturn-left" class="h-4 w-4" /> Restore
+                                            </a>
+                                            <form method="post" asp-page="/Engine/Volumes/Backups" asp-page-handler="DeleteSnapshot"
+                                                  asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName">
+                                                <input type="hidden" name="snapshot" value="@snapshot.Name" />
+                                                <button type="submit" class="btn-soft danger" aria-label="Remove @snapshot.Name" disabled="@Model.Busy"
+                                                        data-confirm="Remove the snapshot @snapshot.Name? Its copy of @name's files is deleted.">
+                                                    <icon name="trash" class="h-4 w-4" />
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section aria-labelledby="backups-title">
+            <h3 id="backups-title" class="section-title">Backups</h3>
+            @if (Model.BackupFiles.Count == 0)
+            {
+                <p class="text-secondary">No backups of @name yet.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <caption class="sr-only">Backups of @name, newest first</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Backup</th>
+                                <th scope="col" class="num">Size</th>
+                                <th scope="col">Taken</th>
+                                <th scope="col" class="num"><span class="sr-only">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var file in Model.BackupFiles)
+                            {
+                                <tr>
+                                    <th scope="row" class="font-normal">
+                                        <span class="break-all font-mono text-xs">@file.Name</span>
+                                        <span class="mt-1 flex flex-wrap gap-1">
+                                            <span class="badge-stat">@(file.Scheduled ? "Scheduled" : "By hand")</span>
+                                            @if (With(file.Group) is { } with)
+                                            {
+                                                <span class="badge-stat">@with</span>
+                                            }
+                                            @if (file.Encrypted)
+                                            {
+                                                <span class="badge-stat"><icon name="lock-closed" class="h-3 w-3" /> Encrypted</span>
+                                            }
+                                        </span>
+                                    </th>
+                                    <td class="num">@Format.Bytes(file.Size)</td>
+                                    <td class="whitespace-nowrap" title="@Format.Timestamp(file.TakenAt)">@Format.Relative(file.TakenAt, Model.Now)</td>
+                                    <td class="num">
+                                        <div class="flex justify-end gap-2">
+                                            <form method="post" asp-page="/Engine/Volumes/Backups" asp-page-handler="Download" hx-boost="false"
+                                                  asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName">
+                                                <input type="hidden" name="file" value="@file.Name" />
+                                                <button type="submit" class="btn-soft" aria-label="Download @file.Name"><icon name="arrow-down-tray" class="h-4 w-4" /> Download</button>
+                                            </form>
+                                            <a asp-page="/Engine/Volumes/Restore" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName"
+                                               asp-route-backup="@file.Name" class="btn-soft" aria-label="Restore @file.Name">
+                                                <icon name="arrow-uturn-left" class="h-4 w-4" /> Restore
+                                            </a>
+                                            <form method="post" asp-page="/Engine/Volumes/Backups" asp-page-handler="DeleteBackup"
+                                                  asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName">
+                                                <input type="hidden" name="file" value="@file.Name" />
+                                                <button type="submit" class="btn-soft danger" aria-label="Delete @file.Name" disabled="@Model.Busy"
+                                                        data-confirm="Delete the backup @file.Name of @name?">
+                                                    <icon name="trash" class="h-4 w-4" />
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</div>

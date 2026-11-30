@@ -7,6 +7,7 @@
     var volume = Model.Volume;
     var name = VolumePageModel.ShortName(Model.VolumeName);
     var stack = Sockless.Port.Containers.ContainerLabels.Stack(volume?.Labels);
+    var snapshotOf = Sockless.Port.Volumes.VolumeSnapshots.SnapshotOf(volume?.Labels);
     var users = Model.UsedBy.Select(u => u.Container.Id).Distinct().Count();
 }
 
@@ -27,6 +28,10 @@
                     <span class="badge-stat" title="Created for a container, not by name">Anonymous</span>
                 }
                 <span class="badge-stat" title="Driver">@(volume.Driver ?? "unknown driver")</span>
+                @if (snapshotOf is not null)
+                {
+                    <span class="badge-stat" title="A copy of another volume's files">Snapshot of @snapshotOf</span>
+                }
                 @if (stack is not null)
                 {
                     <span class="badge-stat" title="Stack">@stack</span>
@@ -66,13 +71,23 @@
     }
 </div>
 
-<nav aria-label="Volume" class="tabs mb-6">
-    @foreach (var (key, tabPage, label) in DetailModel.Tabs.Where(t => t.Tab != "files" || Model.CanOperate))
-    {
-        <a asp-page="@tabPage" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName"
-           class="tab" aria-current="@(key == tab ? "page" : null)">@label</a>
-    }
-</nav>
+@if (Model.Missing)
+{
+    <div class="callout warning mb-4" role="status">
+        <icon name="exclamation-triangle" class="h-5 w-5" />
+        <p>There's no volume called @name on @Model.Connection.Name any more. What's kept of it is below: restore a snapshot or a backup into a new volume to bring it back.</p>
+    </div>
+}
+else
+{
+    <nav aria-label="Volume" class="tabs mb-6">
+        @foreach (var (key, tabPage, label) in DetailModel.Tabs.Where(t => t.Tab is not ("files" or "backups") || Model.CanOperate))
+        {
+            <a asp-page="@tabPage" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName"
+               class="tab" aria-current="@(key == tab ? "page" : null)">@label</a>
+        }
+    </nav>
+}
 
 @if (Model.Error is not null)
 {

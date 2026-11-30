@@ -29,6 +29,8 @@ public sealed partial class MaintenanceLog(IServiceScopeFactory scopes, ILogger<
             run.Summary = run.Summary[..(MaintenanceRun.MaxSummary - 1)] + "…";
         if (run.By.Length > 256)
             run.By = run.By[..256];
+        if (run.Subject is { Length: > MaintenanceRun.MaxSubject } subject)
+            run.Subject = subject[..MaintenanceRun.MaxSubject];
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -53,6 +55,23 @@ public sealed partial class MaintenanceLog(IServiceScopeFactory scopes, ILogger<
             .ToListAsync(cancellationToken);
         var runs = await db.MaintenanceRuns.AsNoTracking().Where(r => ids.Contains(r.Id)).ToListAsync(cancellationToken);
         return runs.ToDictionary(r => (r.Task, r.EndpointId));
+    }
+
+    /// <summary>For work about one thing on an endpoint (a volume): the newest run, and the newest that worked, of each.</summary>
+    public async Task<IReadOnlyDictionary<(int? EndpointId, string? Subject), (MaintenanceRun Latest, MaintenanceRun? LastSucceeded)>> LatestBySubjectAsync(
+        MaintenanceTask task, CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortDbContext>();
+        var ids = await db.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.Task == task)
+            .GroupBy(r => new { r.EndpointId, r.Subject })
+            .Select(g => new { Latest = g.Max(r => r.Id), Succeeded = g.Where(r => r.Outcome == MaintenanceOutcome.Succeeded).Max(r => (long?)r.Id) })
+            .ToListAsync(cancellationToken);
+        var wanted = ids.SelectMany(i => i.Succeeded is { } s ? [i.Latest, s] : new[] { i.Latest }).ToHashSet();
+        var runs = await db.MaintenanceRuns.AsNoTracking().Where(r => wanted.Contains(r.Id)).ToDictionaryAsync(r => r.Id, cancellationToken);
+        return ids.Select(i => (Latest: runs[i.Latest], Succeeded: i.Succeeded is { } s ? runs[s] : null))
+            .ToDictionary(r => (r.Latest.EndpointId, r.Latest.Subject), r => (r.Latest, r.Succeeded));
     }
 
     /// <summary>The newest successful run of <paramref name="task"/>.</summary>

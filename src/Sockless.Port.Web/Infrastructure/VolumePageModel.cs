@@ -30,6 +30,12 @@ public abstract class VolumePageModel(EngineConnections connections, VolumeBrows
     /// <summary>Set when the engine is online but inspecting failed.</summary>
     public string? Error { get; private set; }
 
+    /// <summary>Pages that still work for a volume that was removed (its backups and snapshots outlive it); others are 404.</summary>
+    protected virtual bool AllowMissing => false;
+
+    /// <summary>The engine is online and has no such volume (only on pages that <see cref="AllowMissing"/>).</summary>
+    public bool Missing { get; private set; }
+
     protected VolumeBrowser Browser => browser;
 
     /// <summary>Whether a file browser helper is open for this volume.</summary>
@@ -50,7 +56,9 @@ public abstract class VolumePageModel(EngineConnections connections, VolumeBrows
         }
         catch (DockerApiException ex) when (ex.IsNotFound)
         {
-            return NotFound();
+            if (!AllowMissing)
+                return NotFound();
+            Missing = true;
         }
         catch (Exception ex) when (EngineFailures.IsFailure(ex, cancellationToken))
         {

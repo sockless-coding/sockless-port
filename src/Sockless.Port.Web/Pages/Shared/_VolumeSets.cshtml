@@ -1,0 +1,213 @@
+@model Sockless.Port.Web.Infrastructure.VolumeSetsView
+@using Sockless.Port.Volumes
+@using Sockless.Port.Web.Infrastructure
+@* A stack's or a container's volumes, snapshotted and backed up together. Live: refreshes on engine events and background work. *@
+@{
+    var refreshUrl = Url.Page(Model.Page, "Sets", Model.RouteValues);
+    var takeUrl = Url.Page(Model.Page, "Take", Model.RouteValues);
+    var restoreUrl = Url.Page(Model.Page, "Restore", Model.RouteValues);
+    var deleteUrl = Url.Page(Model.Page, "Delete", Model.RouteValues);
+    var group = Model.Group.Description;
+    var running = Model.RunningUsers;
+    var canTake = Model.Online && Model.Unsupported is null && Model.Volumes.Count > 0 && !Model.Busy;
+}
+<div id="volume-sets" class="space-y-6" hx-get="@refreshUrl" hx-trigger="engine-changed from:body, work-changed from:body" hx-swap="outerHTML">
+    @if (Model.Error is not null)
+    {
+        <div class="callout danger" role="alert">
+            <icon name="exclamation-triangle" class="h-5 w-5" />
+            <p>@Model.Error</p>
+        </div>
+    }
+    @if (Model.Busy)
+    {
+        <div class="callout info" role="status">
+            <icon name="arrow-path" class="h-5 w-5" />
+            <p>A snapshot, backup or restore of <span class="font-mono">@string.Join(", ", Model.BusyVolumes.Select(VolumePageModel.ShortName))</span> is running. The list of background tasks in the top bar shows how far it got.</p>
+        </div>
+    }
+
+    <section class="card space-y-4" aria-labelledby="take-title">
+        <div>
+            <h3 id="take-title" class="section-title mb-0">Take a copy of its volumes</h3>
+            <p class="mt-1 max-w-3xl text-sm text-secondary">
+                Copies every volume of @group at once, so they restore together as they were. <span class="font-semibold">Snapshots</span> are copies on this engine's host;
+                <span class="font-semibold">backups</span> are archives in Sockless Port's backup folder@(Model.Encrypted ? ", encrypted with the backup passphrase" : "").
+                Each copy is also listed on its volume's own page, where it can be restored into a new volume.
+            </p>
+        </div>
+        @if (Model.Unsupported is not null)
+        {
+            <p class="text-secondary">@Model.Unsupported</p>
+        }
+        else if (!Model.Online)
+        {
+            <p class="text-secondary">The engine is offline. Backups below can still be downloaded from their volumes' pages.</p>
+        }
+        else if (Model.Volumes.Count == 0)
+        {
+            <p class="text-secondary">@(char.ToUpperInvariant(group[0]) + group[1..]) has no volumes.</p>
+        }
+        else
+        {
+            <p class="text-sm">
+                Volumes:
+                @for (var i = 0; i < Model.Volumes.Count; i++)
+                {
+                    var volume = Model.Volumes[i];
+                    <a asp-page="/Engine/Volumes/Backups" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@volume"
+                       class="font-mono text-xs hover:underline">@VolumePageModel.ShortName(volume)</a>@(i < Model.Volumes.Count - 1 ? ", " : "")
+                }
+            </p>
+        }
+        @if (Model.BindMounts.Count > 0)
+        {
+            <p class="text-sm text-secondary">
+                Folders of the host mounted into it aren't copied: <span class="break-all font-mono text-xs">@string.Join(", ", Model.BindMounts.Take(5))</span>@(Model.BindMounts.Count > 5 ? $" and {Model.BindMounts.Count - 5} more" : "").
+            </p>
+        }
+        @if (canTake)
+        {
+            <form method="post" action="@takeUrl" asp-antiforgery="true" class="space-y-3">
+                <label class="flex items-start gap-2">
+                    <input type="checkbox" name="stopContainers" value="true" class="mt-1 accent-accent" checked="@(running.Count > 0)" aria-describedby="sets-stop-hint" />
+                    <input type="hidden" name="stopContainers" value="false" />
+                    <span>
+                        Stop the containers using them while copying
+                        <span class="block text-xs text-secondary" id="sets-stop-hint">
+                            @if (running.Count == 0)
+                            {
+                                @:No running container uses them now.
+                            }
+                            else
+                            {
+                                @:Running now: <span class="font-mono">@string.Join(", ", running.Take(5))</span>@(running.Count > 5 ? $" and {running.Count - 5} more" : "").
+                                @:They're stopped once, before the first copy, and started again after the last, so the copies match each other.
+                            }
+                        </span>
+                    </span>
+                </label>
+                <div class="flex flex-wrap gap-2">
+                    <button type="submit" name="kind" value="@VolumeSetActions.Snapshots" class="btn-soft secondary"
+                            data-confirm="Take snapshots of the volumes of @group?">
+                        <icon name="photo" class="h-4 w-4" /> Take snapshots
+                    </button>
+                    <button type="submit" name="kind" value="@VolumeSetActions.Backups" class="btn-soft"
+                            data-confirm="Back up the volumes of @group?">
+                        <icon name="arrow-down-on-square" class="h-4 w-4" /> Back up now
+                    </button>
+                </div>
+            </form>
+        }
+    </section>
+
+    <section aria-labelledby="sets-title">
+        <h3 id="sets-title" class="section-title">Copies taken together</h3>
+        @if (!Model.Online)
+        {
+            <p class="mb-3 text-sm text-secondary">Snapshots are volumes on the engine, which is offline: only backups are listed.</p>
+        }
+        @if (Model.Sets.Count == 0)
+        {
+            <p class="text-secondary">None yet.</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <caption class="sr-only">Snapshots and backups of the volumes of @group, newest first</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Taken</th>
+                            <th scope="col">What</th>
+                            <th scope="col">Volumes</th>
+                            <th scope="col" class="num"><span class="sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var set in Model.Sets)
+                        {
+                            var kind = set.Kind == VolumeSetKind.Snapshots ? VolumeSetActions.Snapshots : VolumeSetActions.Backups;
+                            var what = set.Kind == VolumeSetKind.Snapshots ? "snapshots" : "backups";
+                            var names = string.Join(", ", set.Items.Select(i => VolumePageModel.ShortName(i.Volume)));
+                            var canRestore = Model.Online && !Model.Busy;
+                            <tr>
+                                <td class="whitespace-nowrap" title="@Format.Timestamp(set.TakenAt)">@Format.Relative(set.TakenAt, Model.Now)</td>
+                                <td>
+                                    <span class="flex flex-wrap gap-1">
+                                        <span class="badge-stat">@(set.Kind == VolumeSetKind.Snapshots ? "Snapshots" : "Backups")</span>
+                                        @if (set.BeforeRestore)
+                                        {
+                                            <span class="badge-stat">Before a restore</span>
+                                        }
+                                        @if (set.Encrypted)
+                                        {
+                                            <span class="badge-stat"><icon name="lock-closed" class="h-3 w-3" /> Encrypted</span>
+                                        }
+                                    </span>
+                                    @if (set.Size is { } size)
+                                    {
+                                        <span class="mt-1 block text-xs text-secondary">@Format.Bytes(size)</span>
+                                    }
+                                </td>
+                                <td>
+                                    @foreach (var item in set.Items)
+                                    {
+                                        <a asp-page="/Engine/Volumes/Backups" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@item.Volume"
+                                           class="block break-all font-mono text-xs hover:underline" title="@item.Copy">@VolumePageModel.ShortName(item.Volume)</a>
+                                    }
+                                </td>
+                                <td class="num">
+                                    <div class="flex justify-end gap-2">
+                                        @if (canRestore)
+                                        {
+                                            <details class="menu" data-menu>
+                                                <summary class="btn-soft" aria-label="Restore the @what of @Format.Timestamp(set.TakenAt)">
+                                                    <icon name="arrow-uturn-left" class="h-4 w-4" /> Restore <icon name="chevron-down" class="h-4 w-4" />
+                                                </summary>
+                                                <div class="menu-panel w-80 p-3 text-left">
+                                                    <form method="post" action="@restoreUrl" asp-antiforgery="true" class="space-y-2">
+                                                        <input type="hidden" name="kind" value="@kind" />
+                                                        <input type="hidden" name="stamp" value="@set.Stamp" />
+                                                        <p class="text-xs text-secondary">
+                                                            Replaces the contents of @names with these @what. Volumes that were removed are created again.
+                                                        </p>
+                                                        <label class="flex items-start gap-2 text-sm">
+                                                            <input type="checkbox" name="snapshotFirst" value="true" class="mt-1 accent-accent" checked />
+                                                            <input type="hidden" name="snapshotFirst" value="false" />
+                                                            <span>Take snapshots first, so it can be undone</span>
+                                                        </label>
+                                                        <label class="flex items-start gap-2 text-sm">
+                                                            <input type="checkbox" name="stopContainers" value="true" class="mt-1 accent-accent" checked />
+                                                            <input type="hidden" name="stopContainers" value="false" />
+                                                            <span>Stop the containers using them while restoring</span>
+                                                        </label>
+                                                        <button type="submit" class="btn-soft danger"
+                                                                data-confirm="Replace the contents of @names with the @what from @Format.Timestamp(set.TakenAt)? Their current files are deleted first.">
+                                                            <icon name="arrow-uturn-left" class="h-4 w-4" /> Restore all
+                                                        </button>
+                                                    </form>
+                                                </div>
+                                            </details>
+                                        }
+                                        @if (set.Kind == VolumeSetKind.Backups || Model.Online)
+                                        {
+                                            <form method="post" action="@deleteUrl" asp-antiforgery="true">
+                                                <input type="hidden" name="kind" value="@kind" />
+                                                <input type="hidden" name="stamp" value="@set.Stamp" />
+                                                <button type="submit" class="btn-soft danger" aria-label="Delete the @what of @Format.Timestamp(set.TakenAt)" disabled="@Model.Busy"
+                                                        data-confirm="Delete the @what of @names from @Format.Timestamp(set.TakenAt)?">
+                                                    <icon name="trash" class="h-4 w-4" />
+                                                </button>
+                                            </form>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>

@@ -181,7 +181,7 @@
 }
 
 <nav aria-label="Container" class="tabs mb-6">
-    @foreach (var (key, tabPage, label) in DetailModel.Tabs.Where(t => t.Tab is not ("console" or "files") || Model.CanOperate))
+    @foreach (var (key, tabPage, label) in DetailModel.Tabs.Where(t => t.Tab is not ("console" or "files" or "backups") || Model.CanOperate))
     {
         <a asp-page="@tabPage" asp-route-endpointId="@Model.EndpointId" asp-route-containerId="@Model.ContainerId"
            class="tab" aria-current="@(key == tab ? "page" : null)">@label</a>

@@ -107,7 +107,8 @@ public sealed partial class PruneRunner(VolumeBrowser browser, MaintenanceLog lo
                     return;
                 }
                 await browser.ReleaseAllAsync(connection, client, cancellationToken);
-                var result = await client.PruneVolumesAsync(includeNamed, cancellationToken: cancellationToken);
+                // Snapshots are unused named volumes, but they're kept until removed from their volume's page.
+                var result = await client.PruneVolumesAsync(includeNamed, cancellationToken: cancellationToken, withoutLabel: VolumeSnapshots.OfLabel);
                 space += result.SpaceReclaimed;
                 if (result.VolumesDeleted is { Count: > 0 } volumes)
                     removed.Add($"{Plural(volumes.Count, "volume", "volumes")} ({Names(volumes)})");

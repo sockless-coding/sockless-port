@@ -29,6 +29,7 @@ builder.Services.AddHostedService<WorkBroadcaster>();
 builder.Services.AddSingleton<GitForms>();
 builder.Services.AddSingleton<ContainerListing>();
 builder.Services.AddSingleton<StackListing>();
+builder.Services.AddSingleton<VolumeSetActions>();
 builder.AddHttpsListener();
 
 var authentication = builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme);

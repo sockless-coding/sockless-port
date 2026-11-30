@@ -275,6 +275,7 @@ public sealed class MaintenanceTests : IAsyncLifetime
         Assert.Equal([
             // The file browser's helpers are released before volumes go.
             """/v1.51/containers/json all=true {"label":["sockless-port.helper=volume-browser"]}""",
+            // No filter: Podman would remove named volumes (snapshots too) as soon as there is one.
             "/v1.51/volumes/prune ",
             "/v1.51/networks/prune ",
             """/v1.51/images/prune {"dangling":["false"],"until":["168h"]}""",

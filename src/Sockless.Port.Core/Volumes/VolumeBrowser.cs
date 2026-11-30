@@ -262,25 +262,60 @@ public sealed class VolumeBrowser : IAsyncDisposable
 
     internal Task RemoveCopyHelperAsync(DockerClient client, string containerId) => RemoveAsync(client, containerId);
 
-    /// <summary>Creates and starts a helper that mounts the volume, has no network and ends after <paramref name="lifetime"/>.</summary>
-    private async Task<string> StartHelperAsync(DockerClient client, string volume, bool readOnly, TimeSpan lifetime, CancellationToken cancellationToken)
+    /// <summary>The kind of the helpers that copy one volume into another on the same engine (snapshots).</summary>
+    public const string PairHelperKind = "volume-copy";
+
+    /// <summary>Where a pair helper mounts the volume it reads.</summary>
+    internal const string FromPath = "/from";
+
+    /// <summary>Where a pair helper mounts the volume it writes.</summary>
+    internal const string ToPath = "/to";
+
+    /// <summary>
+    /// A helper that mounts <paramref name="from"/> read-only at <see cref="FromPath"/> and
+    /// <paramref name="to"/> writable at <see cref="ToPath"/>, with no network, for copying one
+    /// into the other on the engine's host (from a POST, or the schedule). Its kind isn't the
+    /// browser's, so a prune's release leaves it alone (the volumes it mounts are in use anyway).
+    /// The caller removes it with <see cref="RemoveCopyHelperAsync"/>.
+    /// </summary>
+    internal async Task<string> StartPairHelperAsync(DockerClient client, string from, string to, CancellationToken cancellationToken)
     {
-        var name = $"sockless-port-{(readOnly ? "files" : "write")}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}";
+        await EnsureImageAsync(client, cancellationToken);
+        // Leftovers of a crash stop by themselves; remove the stopped ones.
+        var filters = new Dictionary<string, string[]>
+        {
+            ["label"] = [$"{ContainerLabels.Helper}={PairHelperKind}"],
+            ["status"] = ["exited", "created"],
+        };
+        foreach (var leftover in await client.ListContainersAsync(filters, cancellationToken: cancellationToken))
+            await RemoveAsync(client, leftover.Id);
+        return await StartHelperAsync(client, $"sockless-port-copy-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}", PairHelperKind, to,
+            [(from, FromPath, true), (to, ToPath, false)], CopyLifetime, cancellationToken);
+    }
+
+    /// <summary>Creates and starts a helper that mounts the volume, has no network and ends after <paramref name="lifetime"/>.</summary>
+    private Task<string> StartHelperAsync(DockerClient client, string volume, bool readOnly, TimeSpan lifetime, CancellationToken cancellationToken) =>
+        StartHelperAsync(client, $"sockless-port-{(readOnly ? "files" : "write")}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}", HelperKind, volume,
+            [(volume, MountPath, readOnly)], lifetime, cancellationToken);
+
+    private async Task<string> StartHelperAsync(DockerClient client, string name, string kind, string volume,
+        IReadOnlyList<(string Volume, string Target, bool ReadOnly)> mounts, TimeSpan lifetime, CancellationToken cancellationToken)
+    {
         var body = new JsonObject
         {
             ["Image"] = HelperImage,
             ["Cmd"] = new JsonArray("sleep", ((int)lifetime.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            ["Labels"] = new JsonObject { [ContainerLabels.Helper] = HelperKind, [VolumeLabel] = volume },
+            ["Labels"] = new JsonObject { [ContainerLabels.Helper] = kind, [VolumeLabel] = volume },
             ["HostConfig"] = new JsonObject
             {
                 ["NetworkMode"] = "none",
-                ["Mounts"] = new JsonArray(new JsonObject
+                ["Mounts"] = new JsonArray([.. mounts.Select(m => (JsonNode)new JsonObject
                 {
                     ["Type"] = "volume",
-                    ["Source"] = volume,
-                    ["Target"] = MountPath,
-                    ["ReadOnly"] = readOnly,
-                }),
+                    ["Source"] = m.Volume,
+                    ["Target"] = m.Target,
+                    ["ReadOnly"] = m.ReadOnly,
+                })]),
             },
         };
         var created = await client.CreateContainerAsync(name, body, cancellationToken);
@@ -309,7 +344,7 @@ public sealed class VolumeBrowser : IAsyncDisposable
         {
             throw new VolumeBrowseException(
                 $"Reading a volume's files needs the helper image {HelperImage}, and pulling it failed: {EngineErrors.Sentence(ex.Message)} " +
-                "Pull it on the engine, or set Port:HelperImage to an image there that has find and stat.");
+                "Pull it on the engine, or set Port:HelperImage to an image there that has find, stat, cp and tar.");
         }
     }
 

@@ -42,8 +42,14 @@ public sealed partial class DockerClient
     /// Removes volumes no container uses (stopped containers count as using them).
     /// </summary>
     /// <param name="includeNamed">Also named volumes, not only anonymous ones. Must be true when <see cref="CanPruneAnonymousVolumesOnly"/> is false.</param>
-    /// <param name="label">Only volumes with this label: <c>key</c> or <c>key=value</c>.</param>
-    public Task<VolumePruneResponse> PruneVolumesAsync(bool includeNamed, string? label = null, CancellationToken cancellationToken = default)
+    /// <param name="label">Only volumes with this label: <c>key</c> or <c>key=value</c>. On Podman, any filter makes the prune remove named volumes too.</param>
+    /// <param name="withoutLabel">
+    /// Keep named volumes with this label (<c>key</c> or <c>key=value</c>), e.g. snapshots, when
+    /// <paramref name="includeNamed"/>. Not sent otherwise: such a prune keeps every named volume
+    /// already, and Podman's keeps them only when it has no filter at all.
+    /// </param>
+    public Task<VolumePruneResponse> PruneVolumesAsync(bool includeNamed, string? label = null, CancellationToken cancellationToken = default,
+        string? withoutLabel = null)
     {
         if (!includeNamed && !CanPruneAnonymousVolumesOnly)
             throw new NotSupportedException($"The engine's API {ApiVersion} prunes named volumes too, so it can't remove only anonymous ones.");
@@ -53,6 +59,8 @@ public sealed partial class DockerClient
             filters["all"] = ["true"];
         if (label is not null)
             filters["label"] = [label];
+        if (withoutLabel is not null && includeNamed)
+            filters["label!"] = [withoutLabel];
         return SendAsync(HttpMethod.Post, Path("/volumes/prune", Query(("filters", Filters(filters)))), content: null, Json.VolumePruneResponse,
             cancellationToken, timeout: _requestTimeout * 4);
     }

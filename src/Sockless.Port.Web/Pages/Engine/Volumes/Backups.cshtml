@@ -1,0 +1,169 @@
+@page "/endpoints/{endpointId:int}/volumes/{volumeName}/backups"
+@model Sockless.Port.Web.Pages.Engine.Volumes.BackupsModel
+@using Sockless.Port.Volumes
+@{
+    var name = VolumePageModel.ShortName(Model.VolumeName);
+    ViewData["Title"] = $"{name}: snapshots and backups";
+    static string Every(int hours) => hours switch { 0 => "Off", 24 => "Every day", _ => "Every week" };
+    string When(DateTimeOffset? next) => next is not { } at ? "—" : at <= Model.Now ? "Due now" : Format.Until(at, Model.Now);
+    var running = Model.RunningUsers;
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <partial name="_VolumeHeader" model="Model" />
+
+    @if (Model.Volume is not null || Model.Missing || Model.Client is null)
+    {
+        @if (Model.SnapshotOf is { } of)
+        {
+            <div class="callout info mb-4">
+                <icon name="information-circle" class="h-5 w-5" />
+                <p>
+                    This volume is a snapshot of
+                    <a asp-page="/Engine/Volumes/Backups" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@of" class="font-mono hover:underline">@of</a>.
+                    Restore it from there, into @of or into a new volume. Snapshots aren't snapshotted or backed up themselves.
+                </p>
+            </div>
+        }
+        else if (Model.Volume is not null)
+        {
+            <section class="card mb-6 space-y-4" aria-labelledby="copy-title">
+                <div>
+                    <h3 id="copy-title" class="section-title mb-0">Take a copy</h3>
+                    <p class="mt-1 max-w-3xl text-sm text-secondary">
+                        A <span class="font-semibold">snapshot</span> is a copy of the volume on this engine's host, made there by a helper container. It's quick to take and to
+                        restore, but it lives on the same disk as the volume. A <span class="font-semibold">backup</span> is an archive in Sockless Port's backup folder,
+                        @(Model.Encrypted ? "encrypted with the backup passphrase," : "not encrypted (set a backup passphrase in Settings to encrypt it),")
+                        which can be restored on any endpoint. Both run in the background and are listed below when they're done.
+                    </p>
+                </div>
+                <form method="post" class="space-y-3">
+                    <label class="flex items-start gap-2">
+                        <input type="checkbox" name="stopContainers" value="true" class="mt-1 accent-accent" checked="@(running.Count > 0)" aria-describedby="stop-hint" />
+                        <input type="hidden" name="stopContainers" value="false" />
+                        <span>
+                            Stop the containers using it while copying
+                            <span class="block text-xs text-secondary" id="stop-hint">
+                                @if (running.Count == 0)
+                                {
+                                    @:No running container uses it now.
+                                }
+                                else
+                                {
+                                    @:@(running.Count == 1 ? "Running now:" : $"{running.Count} running now:") <span class="font-mono">@string.Join(", ", running.Take(5))</span>@(running.Count > 5 ? $" and {running.Count - 5} more" : "").
+                                    @:They're started again afterwards. Copying while they write (a database, say) can give a copy whose files don't match each other.
+                                }
+                            </span>
+                        </span>
+                    </label>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="submit" asp-page-handler="Snapshot" class="btn-soft secondary" disabled="@Model.Busy"
+                                data-confirm="Take a snapshot of @name?@(running.Count > 0 ? " Containers using it are stopped while it's copied, if you chose that." : "")">
+                            <icon name="photo" class="h-4 w-4" /> Take a snapshot
+                        </button>
+                        <button type="submit" asp-page-handler="Backup" class="btn-soft" disabled="@Model.Busy"
+                                data-confirm="Back up @name?@(running.Count > 0 ? " Containers using it are stopped while it's copied, if you chose that." : "")">
+                            <icon name="arrow-down-on-square" class="h-4 w-4" /> Back up now
+                        </button>
+                    </div>
+                </form>
+            </section>
+        }
+
+        <partial name="_VolumeCopies" model="Model" />
+
+        @if (Model.CanSchedule)
+        {
+            <section sp-can="admin" class="card mt-6 space-y-4" aria-labelledby="schedule-title">
+                <div>
+                    <h3 id="schedule-title" class="section-title mb-0">Schedule</h3>
+                    <p class="mt-1 max-w-3xl text-sm text-secondary">
+                        Runs while @Model.Connection.Name is online, its interval after the last run that worked (an hour after one that failed).
+                        Only scheduled copies count towards what's kept: ones taken by hand, or before a restore, stay until you delete them.
+                        Runs are listed on the <a asp-page="/Maintenance/Index" class="hover:underline">Maintenance</a> page, and failures are sent as notifications.
+                    </p>
+                </div>
+                <partial name="_FormErrors" />
+                <form method="post" asp-page-handler="Schedule" class="space-y-4" novalidate>
+                    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <fieldset class="space-y-3">
+                            <legend class="label-caps mb-1">Snapshots</legend>
+                            <div class="field">
+                                <label asp-for="SnapshotIntervalHours">How often</label>
+                                <select asp-for="SnapshotIntervalHours">
+                                    @foreach (var hours in VolumeSchedules.IntervalChoices)
+                                    {
+                                        <option value="@hours" selected="@(Model.SnapshotIntervalHours == hours)">@Every(hours)</option>
+                                    }
+                                </select>
+                                <partial name="_FieldError" model='"SnapshotIntervalHours"' />
+                            </div>
+                            <div class="field">
+                                <label asp-for="SnapshotKeep">Keep the newest</label>
+                                <input asp-for="SnapshotKeep" type="number" min="1" max="@VolumeSchedules.MaxKeep" />
+                                <partial name="_FieldError" model='"SnapshotKeep"' />
+                            </div>
+                            @if (Model.Schedule is { SnapshotIntervalHours: > 0 } || Model.LastSnapshotRun is not null)
+                            {
+                                <p class="text-sm">
+                                    <span class="label-caps">Last</span>
+                                    @if (Model.LastSnapshotRun is { } last)
+                                    {
+                                        <partial name="/Pages/Maintenance/_MaintenanceOutcome.cshtml" model="last" />
+                                    }
+                                    else
+                                    {
+                                        <span class="text-secondary">Never</span>
+                                    }
+                                </p>
+                                <p class="text-sm"><span class="label-caps">Next</span> <span title="@(Model.NextSnapshot is { } ns ? Format.Timestamp(ns) : "")">@When(Model.NextSnapshot)</span></p>
+                            }
+                        </fieldset>
+                        <fieldset class="space-y-3">
+                            <legend class="label-caps mb-1">Backups</legend>
+                            <div class="field">
+                                <label asp-for="BackupIntervalHours">How often</label>
+                                <select asp-for="BackupIntervalHours">
+                                    @foreach (var hours in VolumeSchedules.IntervalChoices)
+                                    {
+                                        <option value="@hours" selected="@(Model.BackupIntervalHours == hours)">@Every(hours)</option>
+                                    }
+                                </select>
+                                <partial name="_FieldError" model='"BackupIntervalHours"' />
+                            </div>
+                            <div class="field">
+                                <label asp-for="BackupKeep">Keep the newest</label>
+                                <input asp-for="BackupKeep" type="number" min="1" max="@VolumeSchedules.MaxKeep" />
+                                <partial name="_FieldError" model='"BackupKeep"' />
+                            </div>
+                            @if (Model.Schedule is { BackupIntervalHours: > 0 } || Model.LastBackupRun is not null)
+                            {
+                                <p class="text-sm">
+                                    <span class="label-caps">Last</span>
+                                    @if (Model.LastBackupRun is { } last)
+                                    {
+                                        <partial name="/Pages/Maintenance/_MaintenanceOutcome.cshtml" model="last" />
+                                    }
+                                    else
+                                    {
+                                        <span class="text-secondary">Never</span>
+                                    }
+                                </p>
+                                <p class="text-sm"><span class="label-caps">Next</span> <span title="@(Model.NextBackup is { } nb ? Format.Timestamp(nb) : "")">@When(Model.NextBackup)</span></p>
+                            }
+                        </fieldset>
+                    </div>
+                    <label class="flex items-start gap-2">
+                        <input type="checkbox" name="ScheduleStopContainers" value="true" class="mt-1 accent-accent" checked="@Model.ScheduleStopContainers" />
+                        <input type="hidden" name="ScheduleStopContainers" value="false" />
+                        <span>Stop the containers using it while copying <span class="block text-xs text-secondary">They're started again afterwards. Sockless Port itself and swarm tasks keep running.</span></span>
+                    </label>
+                    <p class="hint">Backups go to <span class="break-all font-mono">@Model.BackupFolder</span>.</p>
+                    <div class="flex justify-end">
+                        <button type="submit" class="btn-soft secondary">Save schedule</button>
+                    </div>
+                </form>
+            </section>
+        }
+    }
+</div>

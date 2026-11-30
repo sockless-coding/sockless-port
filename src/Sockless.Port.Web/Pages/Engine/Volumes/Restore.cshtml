@@ -1,0 +1,140 @@
+@page "/endpoints/{endpointId:int}/volumes/{volumeName}/restore"
+@model Sockless.Port.Web.Pages.Engine.Volumes.RestoreModel
+@using Sockless.Port.Web.Pages.Engine.Volumes
+@{
+    var name = VolumePageModel.ShortName(Model.VolumeName);
+    ViewData["Title"] = $"Restore {name}";
+    var running = Model.RunningUsers;
+    var fromBackup = Model.SourceBackup is not null;
+}
+
+<nav aria-label="Breadcrumb" class="mb-3 font-mono text-xs text-secondary">
+    <a asp-page="/Engine/Volumes/Index" asp-route-endpointId="@Model.EndpointId" class="hover:underline">Volumes</a>
+    <span class="text-line-accent" aria-hidden="true">/</span>
+    <a asp-page="/Engine/Volumes/Backups" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName" class="hover:underline">@name</a>
+    <span class="text-line-accent" aria-hidden="true">/</span>
+    <span aria-current="page">Restore</span>
+</nav>
+
+<div class="mb-6">
+    <h2 class="page-title">Restore @name</h2>
+    <p class="mt-1 max-w-3xl text-secondary">
+        From @Model.SourceText,
+        @if (Model.SourceSnapshot is { } snapshot)
+        {
+            <span title="@Format.Timestamp(snapshot.TakenAt)">taken @Format.Relative(snapshot.TakenAt, Model.Now)</span>
+        }
+        else if (Model.SourceBackup is { } backup)
+        {
+            <span title="@Format.Timestamp(backup.TakenAt)">taken @Format.Relative(backup.TakenAt, Model.Now)</span>
+            <span>(@Format.Bytes(backup.Size)@(backup.Encrypted ? ", encrypted" : ""))</span>
+        }.
+        The restore runs in the background; the list of background tasks shows how it goes.
+    </p>
+</div>
+
+<partial name="_FormErrors" />
+@if (Model.SourceError is not null && ViewData.ModelState.IsValid)
+{
+    <div class="callout danger mb-4" role="alert">
+        <icon name="exclamation-triangle" class="h-5 w-5" />
+        <p>@Model.SourceError</p>
+    </div>
+}
+@if (Model.Missing)
+{
+    <div class="callout warning mb-4" role="status">
+        <icon name="exclamation-triangle" class="h-5 w-5" />
+        <p>There's no volume called @name on @Model.Connection.Name any more, so this restores into a new volume. It can have the same name.</p>
+    </div>
+}
+
+<form method="post" class="mt-4 space-y-6" novalidate asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName"
+      asp-route-snapshot="@Model.Snapshot" asp-route-backup="@Model.Backup">
+    <section class="card space-y-4" aria-labelledby="where-title">
+        <h3 id="where-title" class="section-title">Where to</h3>
+        <fieldset class="space-y-4">
+            <legend class="sr-only">Where to restore</legend>
+            <label class="flex items-start gap-2">
+                <input type="radio" name="Target" value="@RestoreModel.Replace" class="mt-1 accent-accent" checked="@(Model.Target != RestoreModel.New)"
+                       disabled="@(!Model.CanReplace)" />
+                <span>
+                    Replace the contents of <span class="font-mono">@name</span>
+                    <span class="block text-xs text-secondary">
+                        Its files are deleted, then the copy's are put in their place.
+                        @(Model.CanReplace ? "" : Model.Missing ? "It was removed." : "It can't be read now.")
+                    </span>
+                </span>
+            </label>
+            <div class="ml-6 space-y-2">
+                <label class="flex items-start gap-2">
+                    <input type="checkbox" name="SnapshotFirst" value="true" class="mt-1 accent-accent" checked="@Model.SnapshotFirst" disabled="@(!Model.CanReplace)" />
+                    <input type="hidden" name="SnapshotFirst" value="false" />
+                    <span>Take a snapshot first <span class="block text-xs text-secondary">So the restore can be undone: restore that snapshot to get today's files back.</span></span>
+                </label>
+                <label class="flex items-start gap-2">
+                    <input type="checkbox" name="StopContainers" value="true" class="mt-1 accent-accent" checked="@Model.StopContainers" disabled="@(!Model.CanReplace)" />
+                    <input type="hidden" name="StopContainers" value="false" />
+                    <span>
+                        Stop the containers using it while restoring
+                        <span class="block text-xs text-secondary">
+                            @if (running.Count == 0)
+                            {
+                                @:No running container uses it now.
+                            }
+                            else
+                            {
+                                @:Running now: <span class="font-mono">@string.Join(", ", running.Take(5))</span>@(running.Count > 5 ? $" and {running.Count - 5} more" : "").
+                                @:They're started again afterwards, with the restored files.
+                            }
+                        </span>
+                    </span>
+                </label>
+            </div>
+
+            <label class="flex items-start gap-2">
+                <input type="radio" name="Target" value="@RestoreModel.New" class="mt-1 accent-accent" checked="@(Model.Target == RestoreModel.New)" />
+                <span>
+                    Into a new volume
+                    <span class="block text-xs text-secondary">
+                        @(fromBackup ? "On this endpoint or another one you operate." : "On this endpoint: a snapshot is a volume here.")
+                        @Model.VolumeName stays as it is. Containers don't use the new volume until you change them to.
+                    </span>
+                </span>
+            </label>
+            <div class="ml-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div class="field">
+                    <label asp-for="NewName">Name</label>
+                    <input asp-for="NewName" class="font-mono" autocomplete="off" />
+                    <partial name="_FieldError" model='"NewName"' />
+                </div>
+                @if (fromBackup)
+                {
+                    <div class="field">
+                        <label asp-for="TargetEndpointId">Endpoint</label>
+                        <select asp-for="TargetEndpointId">
+                            @foreach (var endpoint in Model.Endpoints)
+                            {
+                                <option value="@endpoint.Id" selected="@(Model.TargetEndpointId == endpoint.Id)">@endpoint.Name</option>
+                            }
+                        </select>
+                        <partial name="_FieldError" model='"TargetEndpointId"' />
+                        @if (Model.Endpoints.Count == 0)
+                        {
+                            <p class="hint">No endpoint you operate is online.</p>
+                        }
+                    </div>
+                }
+            </div>
+            <partial name="_FieldError" model='"Target"' />
+        </fieldset>
+    </section>
+
+    <div class="flex justify-end gap-2">
+        <a asp-page="/Engine/Volumes/Backups" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName" class="btn-soft">Cancel</a>
+        <button type="submit" class="btn-soft secondary" disabled="@(Model.SourceError is not null)"
+                data-confirm="Restore @Model.SourceText? Replacing deletes the current files of @name first; a new volume leaves @name as it is.">
+            <icon name="arrow-uturn-left" class="h-4 w-4" /> Restore
+        </button>
+    </div>
+</form>

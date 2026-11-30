@@ -209,26 +209,56 @@ public sealed partial class DockerClient
             }
         }
 
-        // The stream ends when the process does, but the engine records the exit code a moment
-        // later: on a busy engine (a swarm in CI) that can take well over half a second.
-        int? exitCode = null;
-        var waitUntil = DateTimeOffset.UtcNow + ExitCodeWait;
-        var delay = TimeSpan.FromMilliseconds(25);
-        while (!truncated)
-        {
-            var inspect = await InspectExecAsync(execId, cts.Token);
-            if (!inspect.Running && inspect.ExitCode is { } code)
-            {
-                exitCode = code;
-                break;
-            }
-            if (DateTimeOffset.UtcNow >= waitUntil)
-                break;
-            await Task.Delay(delay, cts.Token);
-            delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, 250));
-        }
+        var exitCode = truncated ? null : await WaitForExitCodeAsync(execId, cts.Token);
         return new ExecResult(Encoding.UTF8.GetString(stdout.GetBuffer(), 0, (int)stdout.Length),
             Encoding.UTF8.GetString(stderr.GetBuffer(), 0, (int)stderr.Length), exitCode, truncated);
+    }
+
+    /// <summary>
+    /// Runs a command in a running container without a TTY and streams its standard output, for
+    /// output too large to collect (a tar of a volume). Read it to the end, then ask
+    /// <see cref="ExecOutputStream.ExitCodeAsync"/> whether it worked; dispose it to release the connection.
+    /// </summary>
+    /// <param name="user">Who runs it (<c>0</c> for root); the container's own user when null.</param>
+    public async Task<ExecOutputStream> StreamExecAsync(string containerId, IReadOnlyList<string> command, string? user = null,
+        CancellationToken cancellationToken = default)
+    {
+        var execId = await CreateExecAsync(containerId, new ExecCreateRequest { Cmd = command, AttachStdin = false, Tty = false, User = user }, cancellationToken);
+        // Fixed-length body: see StartExecAsync.
+        var start = new StringContent(
+            System.Text.Json.JsonSerializer.Serialize(new ExecStartRequest { Detach = false, Tty = false }, Json.ExecStartRequest),
+            Encoding.UTF8, "application/json");
+        var response = await SendCoreAsync(HttpMethod.Post, $"/exec/{Escape(execId)}/start", start, cancellationToken, HttpCompletionOption.ResponseHeadersRead);
+        try
+        {
+            return new ExecOutputStream(this, execId, await response.Content.ReadAsStreamAsync(cancellationToken), response);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The exit code of an exec whose output ended. The engine records it a moment after the
+    /// stream ends: on a busy engine (a swarm in CI) that can take well over half a second. Null
+    /// when it isn't recorded within <see cref="ExitCodeWait"/>.
+    /// </summary>
+    internal async Task<int?> WaitForExitCodeAsync(string execId, CancellationToken cancellationToken)
+    {
+        var waitUntil = DateTimeOffset.UtcNow + ExitCodeWait;
+        var delay = TimeSpan.FromMilliseconds(25);
+        while (true)
+        {
+            var inspect = await InspectExecAsync(execId, cancellationToken);
+            if (!inspect.Running && inspect.ExitCode is { } code)
+                return code;
+            if (DateTimeOffset.UtcNow >= waitUntil)
+                return null;
+            await Task.Delay(delay, cancellationToken);
+            delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, 250));
+        }
     }
 
     public Task ResizeExecAsync(string execId, int rows, int columns, CancellationToken cancellationToken = default) =>
@@ -243,7 +273,8 @@ public sealed partial class DockerClient
     /// <summary>
     /// A file or directory from a container's filesystem (running or not) as an uncompressed tar
     /// stream. Dispose it to release the connection. For a symbolic link Docker sends the link,
-    /// Podman the file it points to.
+    /// Podman the file it points to. Podman also gives every entry the container user's owner
+    /// (0:0 as root), not the file's: to keep owners, run <c>tar</c> through <see cref="StreamExecAsync"/>.
     /// </summary>
     public async Task<Stream> GetArchiveAsync(string containerId, string path, CancellationToken cancellationToken = default)
     {

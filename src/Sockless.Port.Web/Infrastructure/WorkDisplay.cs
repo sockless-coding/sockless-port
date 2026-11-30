@@ -30,6 +30,7 @@ public static class WorkDisplay
         WorkKind.Backup => "arrow-down-tray",
         WorkKind.MoveContainer => "arrow-right-start-on-rectangle",
         WorkKind.AgentUpdate => "arrow-path",
+        WorkKind.VolumeData => "circle-stack",
         _ => "clipboard-document-list",
     };
 
@@ -76,6 +77,15 @@ public static class WorkDisplay
             WorkKind.Scan when work.Subject is { } imageId => url.Page("/Engine/Images/Vulnerabilities", new { endpointId, imageId = ImagePageModel.RouteId(imageId) }),
             WorkKind.Prune => access?.IsAdmin == true ? url.Page("/Maintenance/Index") : null,
             WorkKind.AgentUpdate => access?.IsAdmin == true ? url.Page("/Endpoints/Settings", new { endpointId }) : null,
+            // A stack's or a container's volumes together: "stack:web", "container:db".
+            WorkKind.VolumeData when work.Subject?.StartsWith("stack:", StringComparison.Ordinal) == true && access?.Can(endpointId, EndpointPermission.Operate) == true =>
+                url.Page("/Engine/Stacks/Backups", new { endpointId, stackName = work.Subject["stack:".Length..] }),
+            WorkKind.VolumeData when work.Subject?.StartsWith("container:", StringComparison.Ordinal) == true && access?.Can(endpointId, EndpointPermission.Operate) == true =>
+                url.Page("/Engine/Containers/Backups", new { endpointId, containerId = work.Subject["container:".Length..] }),
+            WorkKind.VolumeData when work.Subject?.Contains(':', StringComparison.Ordinal) == true => null,
+            WorkKind.VolumeData when work.Subject is { } volume && access?.Can(endpointId, EndpointPermission.Operate) == true =>
+                url.Page("/Engine/Volumes/Backups", new { endpointId, volumeName = volume }),
+            WorkKind.VolumeData when work.Subject is { } volume => url.Page("/Engine/Volumes/Detail", new { endpointId, volumeName = volume }),
             _ => url.Page("/Engine/Images/Index", new { endpointId }),
         };
     }

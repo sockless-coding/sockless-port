@@ -20,6 +20,8 @@
         MaintenanceTask.Prune => "Prune",
         MaintenanceTask.UpdateCheck => "Update check",
         MaintenanceTask.VulnerabilityScan => "Vulnerability scans",
+        MaintenanceTask.VolumeSnapshot => "Volume snapshot",
+        MaintenanceTask.VolumeBackup => "Volume backup",
         _ => task.ToString(),
     };
     string When(DateTimeOffset? next) => next is not { } at ? "—" : at <= now ? "Due now" : Format.Until(at, now);
@@ -28,7 +30,7 @@
 <div class="mb-6">
     <h2 class="page-title">Maintenance</h2>
     <p class="mt-1 max-w-3xl text-secondary">
-        Everything Sockless Port does on a schedule: backups of its data, prunes of each endpoint, image update checks and vulnerability scans,
+        Everything Sockless Port does on a schedule: backups of its data, snapshots and backups of volumes, prunes of each endpoint, image update checks and vulnerability scans,
         with when each last ran, how it went, and when it runs next. Failures are sent as notifications to rules that ask for them.
     </p>
 </div>
@@ -134,6 +136,83 @@
     else
     {
         <p class="text-secondary">No backups in the folder yet.</p>
+    }
+</section>
+
+<section class="mb-6" aria-labelledby="volumes-title">
+    <div class="mb-3">
+        <h3 id="volumes-title" class="section-title mb-0">Volume snapshots and backups</h3>
+        <p class="mt-1 max-w-3xl text-sm text-secondary">
+            Volumes copied on a schedule: snapshots on their engine's host, backups to the backup folder (under <span class="font-mono">volumes</span>).
+            Schedule them from a volume's <span class="font-semibold">Snapshots and backups</span> tab. They run while their endpoint is online.
+        </p>
+    </div>
+    @if (Model.Volumes.Count == 0)
+    {
+        <p class="text-secondary">No volume is snapshotted or backed up on a schedule.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <caption class="sr-only">Volume schedules</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Volume</th>
+                        <th scope="col">Snapshots</th>
+                        <th scope="col">Backups</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Model.Volumes)
+                    {
+                        var schedule = row.Schedule;
+                        <tr>
+                            <th scope="row" class="font-normal">
+                                @if (row.Connection is { } connection)
+                                {
+                                    <a asp-page="/Engine/Volumes/Backups" asp-route-endpointId="@connection.Id" asp-route-volumeName="@schedule.VolumeName"
+                                       class="break-all font-mono text-xs font-semibold hover:underline">@schedule.VolumeName</a>
+                                    <span class="block text-xs text-secondary">@connection.Name@(connection.Client is null ? " (offline)" : "")</span>
+                                }
+                                else
+                                {
+                                    <span class="break-all font-mono text-xs">@schedule.VolumeName</span>
+                                }
+                                @if (row.Busy)
+                                {
+                                    <span class="badge-stat mt-1">Running</span>
+                                }
+                            </th>
+                            @foreach (var (interval, keep, last, next) in new[]
+                            {
+                                (schedule.SnapshotIntervalHours, schedule.SnapshotKeep, row.LastSnapshot, row.NextSnapshot),
+                                (schedule.BackupIntervalHours, schedule.BackupKeep, row.LastBackup, row.NextBackup),
+                            })
+                            {
+                                <td>
+                                    @if (interval == 0)
+                                    {
+                                        <span class="text-secondary">Off</span>
+                                    }
+                                    else
+                                    {
+                                        <span>@Every(interval), keeping @keep</span>
+                                        <span class="block text-xs text-secondary">
+                                            Next: <span title="@(next is { } n ? Format.Timestamp(n) : "")">@(row.Connection?.Client is null ? "when it's online" : When(next))</span>
+                                        </span>
+                                    }
+                                    @if (last is not null)
+                                    {
+                                        <div class="mt-1"><partial name="_MaintenanceOutcome" model="last" /></div>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 </section>
 
@@ -348,7 +427,13 @@
                     {
                         <tr>
                             <td class="whitespace-nowrap" title="@Format.Timestamp(run.StartedAt)">@Format.Timestamp(run.StartedAt)</td>
-                            <td>@TaskName(run.Task)</td>
+                            <td>
+                                @TaskName(run.Task)
+                                @if (run.Subject is not null)
+                                {
+                                    <span class="block break-all font-mono text-xs text-secondary">@run.Subject</span>
+                                }
+                            </td>
                             <td>@(run.EndpointName ?? "—")</td>
                             <td>@run.By</td>
                             <td>

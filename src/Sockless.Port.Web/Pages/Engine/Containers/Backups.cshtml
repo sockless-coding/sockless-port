@@ -1,0 +1,23 @@
+@page "/endpoints/{endpointId:int}/containers/{containerId}/backups"
+@model Sockless.Port.Web.Pages.Engine.Containers.BackupsModel
+@{
+    ViewData["Title"] = $"{Model.DisplayName}: snapshots and backups";
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <partial name="_ContainerHeader" model="Model" />
+    @if (Model.Stack is { } stack && Model.SwarmService is null)
+    {
+        <div class="callout info mb-4">
+            <icon name="information-circle" class="h-5 w-5" />
+            <p>
+                It's part of the stack <a asp-page="/Engine/Stacks/Backups" asp-route-endpointId="@Model.EndpointId" asp-route-stackName="@stack" class="font-mono hover:underline">@stack</a>:
+                copy the stack's volumes there to keep them consistent with its other services'.
+            </p>
+        </div>
+    }
+    @if (Model.View is { } view)
+    {
+        <partial name="_VolumeSets" model="view" />
+    }
+</div>

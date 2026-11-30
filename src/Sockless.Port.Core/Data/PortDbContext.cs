@@ -56,6 +56,8 @@ public sealed class PortDbContext(DbContextOptions<PortDbContext> options) : Ide
 
     public DbSet<MaintenanceRun> MaintenanceRuns => Set<MaintenanceRun>();
 
+    public DbSet<Volumes.VolumeSchedule> VolumeSchedules => Set<Volumes.VolumeSchedule>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -290,11 +292,22 @@ public sealed class PortDbContext(DbContextOptions<PortDbContext> options) : Ide
             run.Property(r => r.StartedAt).HasConversion(SortableUtc);
             run.HasIndex(r => r.StartedAt);
             run.HasIndex(r => new { r.Task, r.EndpointId });
+            run.Property(r => r.Subject).HasMaxLength(MaintenanceRun.MaxSubject);
             run.Property(r => r.FinishedAt).HasConversion(SortableUtc);
             run.Property(r => r.Outcome).HasConversion<string>().HasMaxLength(16);
             run.Property(r => r.By).HasMaxLength(256);
             run.Property(r => r.Summary).HasMaxLength(MaintenanceRun.MaxSummary);
             // No foreign key: history outlives the endpoints it names.
+        });
+
+        builder.Entity<Volumes.VolumeSchedule>(schedule =>
+        {
+            schedule.ToTable("VolumeSchedules");
+            schedule.HasIndex(s => new { s.EndpointId, s.VolumeName }).IsUnique();
+            schedule.HasOne<EngineEndpoint>().WithMany().HasForeignKey(s => s.EndpointId).OnDelete(DeleteBehavior.Cascade);
+            schedule.Property(s => s.VolumeName).HasMaxLength(255);
+            schedule.Property(s => s.UpdatedAt).HasConversion(SortableUtc);
+            schedule.Ignore(s => s.IsOff);
         });
 
         builder.Entity<TemplateSource>(source =>

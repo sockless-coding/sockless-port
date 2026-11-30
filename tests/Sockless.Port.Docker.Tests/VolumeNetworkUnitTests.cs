@@ -94,6 +94,13 @@ public sealed class VolumeNetworkUnitTests
         Assert.Equal("/v1.51/volumes/prune", handler.Requests[1].RequestUri!.PathAndQuery);
         Assert.Equal("/v1.51/volumes/prune?filters=" + Uri.EscapeDataString("""{"all":["true"]}"""), handler.Requests[2].RequestUri!.PathAndQuery);
 
+        // Named volumes with a label can be kept (snapshots are). A prune of anonymous ones keeps them anyway, and sends no
+        // filter: Podman removes named volumes too as soon as there is one.
+        await client.PruneVolumesAsync(includeNamed: true, cancellationToken: ct, withoutLabel: "keep-me");
+        Assert.Equal("/v1.51/volumes/prune?filters=" + Uri.EscapeDataString("""{"all":["true"],"label!":["keep-me"]}"""), handler.Requests[3].RequestUri!.PathAndQuery);
+        await client.PruneVolumesAsync(includeNamed: false, cancellationToken: ct, withoutLabel: "keep-me");
+        Assert.Equal("/v1.51/volumes/prune", handler.Requests[4].RequestUri!.PathAndQuery);
+
         // Below 1.42 a plain prune removes named volumes too, and "all" is an unknown filter.
         var old = Engine("1.41", _ => FakeEngineHandler.Json("""{"VolumesDeleted":[]}"""));
         using var oldClient = await FakeEngineHandler.ConnectAsync(old);

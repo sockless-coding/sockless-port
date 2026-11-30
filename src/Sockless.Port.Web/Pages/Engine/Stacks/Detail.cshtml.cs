@@ -19,6 +19,7 @@ public sealed class DetailModel(EngineConnections connections, StackStore store,
         ("", "/Engine/Stacks/Detail", "Overview"),
         ("editor", "/Engine/Stacks/Editor", "Editor"),
         ("repository", "/Engine/Stacks/Repository", "Repository"),
+        ("backups", "/Engine/Stacks/Backups", "Snapshots and backups"),
     ];
 
     /// <summary>The most commits listed between the deployed and the fetched one.</summary>

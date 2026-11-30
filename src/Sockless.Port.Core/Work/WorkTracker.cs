@@ -21,6 +21,9 @@ public enum WorkKind
 
     /// <summary>An endpoint's agent updated to the server's version. Administrators only, like endpoint management.</summary>
     AgentUpdate,
+
+    /// <summary>A volume's snapshot, backup or restore; the subject is the volume.</summary>
+    VolumeData,
 }
 
 /// <summary>Where a piece of work is. Switch on it exhaustively.</summary>

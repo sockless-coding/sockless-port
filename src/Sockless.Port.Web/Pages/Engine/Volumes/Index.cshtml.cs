@@ -15,10 +15,17 @@ public sealed record VolumeRow(VolumeSummary Summary, IReadOnlyList<VolumeUse> U
     public string Name => Summary.Name;
     public string ShortName => VolumePageModel.ShortName(Summary.Name);
     public string? Stack => ContainerLabels.Stack(Summary.Labels);
+
+    /// <summary>The volume this one is a snapshot of.</summary>
+    public string? SnapshotOf => VolumeSnapshots.SnapshotOf(Summary.Labels);
 }
 
-public sealed class IndexModel(EngineConnections connections, VolumeBrowser browser) : EndpointPageModel(connections)
+public sealed class IndexModel(EngineConnections connections, VolumeBrowser browser, VolumeBackups backups, VolumeSchedules schedules)
+    : EndpointPageModel(connections)
 {
+    /// <summary>Volumes that were removed but have snapshots or backups, which can bring them back.</summary>
+    public IReadOnlyList<string> RemovedWithCopies { get; private set; } = [];
+
     public static readonly IReadOnlyList<(string Value, string Label)> Usages =
         [("", "All"), ("used", "In use"), ("unused", "Unused"), ("named", "Named"), ("anonymous", "Anonymous")];
 
@@ -79,6 +86,7 @@ public sealed class IndexModel(EngineConnections connections, VolumeBrowser brow
                 // An open file browser mounts the volume, which would block the removal.
                 await browser.ReleaseAsync(Connection, client, name, cancellationToken);
                 await client.RemoveVolumeAsync(name, cancellationToken: cancellationToken);
+                await schedules.RemoveAsync(EndpointId, name, CancellationToken.None);
                 removed.Add(VolumePageModel.ShortName(name));
             }
             catch (Exception ex) when (EngineFailures.IsFailure(ex, cancellationToken))
@@ -102,7 +110,8 @@ public sealed class IndexModel(EngineConnections connections, VolumeBrowser brow
         await TryEngineAsync(async client =>
         {
             await browser.ReleaseAllAsync(Connection, client, cancellationToken);
-            result = await client.PruneVolumesAsync(includeNamed, cancellationToken: cancellationToken);
+            // Snapshots are kept: they're removed from their volume's page.
+            result = await client.PruneVolumesAsync(includeNamed, cancellationToken: cancellationToken, withoutLabel: VolumeSnapshots.OfLabel);
         });
         if (result is not null)
         {
@@ -130,7 +139,8 @@ public sealed class IndexModel(EngineConnections connections, VolumeBrowser brow
             var sizes = Sizes ? await SizesAsync(client, cancellationToken) : null;
 
             Total = volumes.Count;
-            Unused = volumes.Count(v => !usage.Contains(v.Name));
+            // Prunes keep snapshots.
+            Unused = volumes.Count(v => !usage.Contains(v.Name) && VolumeSnapshots.SnapshotOf(v.Labels) is null);
             UnusedAnonymous = volumes.Count(v => v.IsAnonymous && !usage.Contains(v.Name));
             var rows = volumes
                 .Select(v => new VolumeRow(v, [.. usage[v.Name]], sizes?.GetValueOrDefault(v.Name) is { } size and >= 0 ? size : null))
@@ -140,6 +150,13 @@ public sealed class IndexModel(EngineConnections connections, VolumeBrowser brow
                 .Where(Matches)
                 .OrderBy(r => r.Summary.IsAnonymous)
                 .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)];
+
+            var present = volumes.Select(v => v.Name).ToHashSet(StringComparer.Ordinal);
+            RemovedWithCopies = [.. volumes.Select(v => VolumeSnapshots.SnapshotOf(v.Labels)).OfType<string>()
+                .Concat(await backups.VolumesWithBackupsAsync(EndpointId, cancellationToken))
+                .Where(name => !present.Contains(name))
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.OrdinalIgnoreCase)];
         }
         catch (Exception ex) when (EngineFailures.IsFailure(ex, cancellationToken))
         {

@@ -6,13 +6,14 @@ using Sockless.Port.Web.Infrastructure;
 namespace Sockless.Port.Web.Pages.Engine.Volumes;
 
 /// <summary>A volume's overview, and the handler for removing it.</summary>
-public sealed class DetailModel(EngineConnections connections, VolumeBrowser browser) : VolumePageModel(connections, browser)
+public sealed class DetailModel(EngineConnections connections, VolumeBrowser browser, VolumeSchedules schedules) : VolumePageModel(connections, browser)
 {
     /// <summary>The volume's tabs: route suffix → (page, label).</summary>
     public static readonly IReadOnlyList<(string Tab, string Page, string Label)> Tabs =
     [
         ("", "/Engine/Volumes/Detail", "Overview"),
         ("files", "/Engine/Volumes/Files", "Files"),
+        ("backups", "/Engine/Volumes/Backups", "Snapshots and backups"),
         ("inspect", "/Engine/Volumes/Inspect", "Inspect"),
     ];
 
@@ -56,6 +57,8 @@ public sealed class DetailModel(EngineConnections connections, VolumeBrowser bro
             // An open file browser mounts the volume, which would block the removal.
             await Browser.ReleaseAsync(Connection, client, VolumeName, HttpContext.RequestAborted);
             await client.RemoveVolumeAsync(VolumeName, cancellationToken: HttpContext.RequestAborted);
+            // Its snapshots and backups stay; its schedule goes.
+            await schedules.RemoveAsync(EndpointId, VolumeName, CancellationToken.None);
         }, $"Removed the volume {name}.");
         return ok ? RedirectToPage("/Engine/Volumes/Index", new { endpointId = EndpointId }) : BackTo(tab);
     }

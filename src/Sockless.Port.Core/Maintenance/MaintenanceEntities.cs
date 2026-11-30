@@ -84,6 +84,12 @@ public enum MaintenanceTask
     Prune,
     UpdateCheck,
     VulnerabilityScan,
+
+    /// <summary>A scheduled snapshot of a volume (<see cref="MaintenanceRun.Subject"/>).</summary>
+    VolumeSnapshot,
+
+    /// <summary>A scheduled backup of a volume (<see cref="MaintenanceRun.Subject"/>).</summary>
+    VolumeBackup,
 }
 
 public enum MaintenanceOutcome
@@ -97,6 +103,8 @@ public sealed class MaintenanceRun
 {
     public const int MaxSummary = 2000;
 
+    public const int MaxSubject = 255;
+
     public long Id { get; set; }
 
     public MaintenanceTask Task { get; set; }
@@ -106,6 +114,9 @@ public sealed class MaintenanceRun
 
     /// <summary>As it was at the time.</summary>
     public string? EndpointName { get; set; }
+
+    /// <summary>What on the endpoint it was about (a volume's name); null for work on the whole endpoint.</summary>
+    public string? Subject { get; set; }
 
     public DateTimeOffset StartedAt { get; set; }
 

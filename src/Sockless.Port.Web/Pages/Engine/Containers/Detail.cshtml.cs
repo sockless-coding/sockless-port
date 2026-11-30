@@ -21,6 +21,7 @@ public sealed partial class DetailModel(EngineConnections connections, RegistryC
         ("stats", "/Engine/Containers/Stats", "Stats"),
         ("console", "/Engine/Containers/Console", "Console"),
         ("files", "/Engine/Containers/Files", "Files"),
+        ("backups", "/Engine/Containers/Backups", "Snapshots and backups"),
         ("inspect", "/Engine/Containers/Inspect", "Inspect"),
     ];
 

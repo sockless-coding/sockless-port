@@ -214,7 +214,7 @@
 @if (Model.IsManaged)
 {
     <nav aria-label="Stack" class="tabs mb-6">
-        @foreach (var (key, tabPage, label) in DetailModel.Tabs.Where(t => t.Tab is not ("editor" or "repository") || Model.CanWrite))
+        @foreach (var (key, tabPage, label) in DetailModel.Tabs.Where(t => (t.Tab is not ("editor" or "repository") || Model.CanWrite) && (t.Tab != "backups" || Model.CanOperate && !Model.IsSwarm)))
         {
             <a asp-page="@tabPage" asp-route-endpointId="@Model.EndpointId" asp-route-stackName="@name"
                class="tab" aria-current="@(key == tab ? "page" : null)">@label</a>

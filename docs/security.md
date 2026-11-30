@@ -43,12 +43,12 @@ Every page needs a signed-in user. **Administrators** manage users, endpoints, r
 |---|---|
 | No access | The endpoint doesn't exist for them (404). |
 | Viewer | Read everything: lists, details, logs, stats, inspect JSON. |
-| Operator | Also start, stop, create and remove containers, images, volumes, networks, pods and Compose stacks, open consoles, and browse and edit volume and container files. |
+| Operator | Also start, stop, create and remove containers, images, volumes, networks, pods and Compose stacks, open consoles, browse and edit volume and container files, and take, download and restore volume snapshots and backups. |
 | Swarm operator | Also change services, nodes, secrets, configs, overlay networks and swarm stacks through a manager. |
 
 A user's *role on all endpoints* also applies to endpoints added later; single endpoints can differ. Roles are read from the database for every request and every hub call, so a change applies at once. Disabling a user or setting their password ends their sessions at their next request.
 
-Viewers can read containers' environment variables and inspect JSON, which may hold secrets passed as variables. Stack files and `.env`, volume and container files and consoles are for operators only. Secret values in a swarm are never shown to anyone.
+Viewers can read containers' environment variables and inspect JSON, which may hold secrets passed as variables. Stack files and `.env`, volume and container files, volume snapshots and backups, and consoles are for operators only. Secret values in a swarm are never shown to anyone.
 
 There's always at least one enabled administrator, and administrators can't remove their own administrator role, disable or remove themselves.
 
@@ -97,6 +97,15 @@ Git addresses may be on the local network: operators can already run containers 
 ## Notifications
 
 Only administrators manage channels and rules. Channel secrets (webhook header values, ntfy and Gotify tokens, SMTP passwords) are encrypted with Data Protection like registry passwords, are write-only in the UI, and never reach the audit log. Channel addresses may be on the local network, since administrators enter them. Notifications say what happened and where (container and image names, endpoint names, exit codes, vulnerability IDs, the start of an engine error), so send them only where those may be read. Delivery attempts, failures included, are kept in the notification history as long as the audit log.
+
+## Volume snapshots and backups
+
+A volume's snapshots and backups hold everything in it, so taking, downloading, restoring and deleting them needs the operator role on its endpoint, like its files; restoring a backup onto another endpoint needs the operator role there too. Only administrators schedule them, since backups fill the folder they chose. Every action is audited, and scheduled runs are audited by `schedule`.
+
+- **Snapshots** are volumes on the same engine (labelled `sockless-port.snapshot-of`), copied there by a helper that mounts the volume read-only and the snapshot writable, with no network, and is removed when the copy ends. Prunes leave them out, but anyone with the engine's socket can remove or read them.
+- **Backups** are archives in the backup folder (`volumes/{endpoint id}/{volume}/`), encrypted with the backup passphrase when one is stored, like the server's own backups. The volume is read by `tar` in a read-only helper and streamed through the server. Before a restore changes anything, the whole file is read: the passphrase, every encrypted record, the gzip checksum, and every entry's name must be inside the volume's folder (hard links too), so a damaged or foreign archive is refused. Replacing a volume's contents can take a snapshot first, so the restore can be undone.
+- Running containers that use the volume can be stopped while it's copied, and are started again even when the copy fails. Sockless Port's own container and swarm tasks are left running.
+- A stack's and a container's *Snapshots and backups* tabs copy and restore all their volumes together, with the same rules and the same operator role.
 
 ## The data volume and backups
 

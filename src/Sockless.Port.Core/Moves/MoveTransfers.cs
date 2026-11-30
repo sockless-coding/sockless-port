@@ -160,7 +160,8 @@ public sealed class MoveTransfers(VolumeBrowser volumes, Registries.RegistryCred
         {
             reader = await volumes.StartCopyHelperAsync(sourceClient, name, readOnly: true, cancellationToken);
             writer = await volumes.StartCopyHelperAsync(targetClient, name, readOnly: false, cancellationToken);
-            await using var archive = await sourceClient.GetArchiveAsync(reader, VolumeBrowser.MountPath, cancellationToken);
+            // tar in the helper, not the archive API: Podman's gives every file the container user's owner.
+            await using var archive = await sourceClient.StreamExecAsync(reader, VolumeBackups.ReadCommand, user: "0", cancellationToken);
             var next = ProgressEvery;
             await using var counting = new CountingStream(archive, copied =>
             {
@@ -171,6 +172,8 @@ public sealed class MoveTransfers(VolumeBrowser volumes, Registries.RegistryCred
             });
             // The archive's entries are "volume/…": unpacked at the root, they land in the target's mount.
             await targetClient.PutArchiveAsync(writer, "/", counting, cancellationToken, Timeout.InfiniteTimeSpan);
+            if (await archive.ExitCodeAsync(cancellationToken) is not 0 and var code)
+                throw new IOException($"Reading the volume {name} failed{(code is { } c ? $" (exit code {c})" : "")}: {archive.Stderr.Trim()}");
             log($"Copied the volume {name} ({Bytes(counting.Count)}).");
         }
         catch (VolumeBrowseException ex)

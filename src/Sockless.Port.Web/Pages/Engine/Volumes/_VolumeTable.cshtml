@@ -82,9 +82,13 @@
                                 <th scope="row" class="max-w-[22rem]">
                                     <a asp-page="/Engine/Volumes/Detail" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@row.Name"
                                        class="break-all font-mono text-xs font-semibold hover:underline" title="@row.Name">@row.ShortName</a>
-                                    @if (row.Summary.IsAnonymous || row.Stack is not null)
+                                    @if (row.Summary.IsAnonymous || row.Stack is not null || row.SnapshotOf is not null)
                                     {
                                         <span class="mt-1 flex flex-wrap gap-1">
+                                            @if (row.SnapshotOf is { } of)
+                                            {
+                                                <span class="badge-stat" title="A copy of another volume's files, kept by prunes">Snapshot of @of</span>
+                                            }
                                             @if (row.Summary.IsAnonymous)
                                             {
                                                 <span class="badge-stat" title="Created for a container, not by name">Anonymous</span>
@@ -132,5 +136,18 @@
                 </table>
             </div>
         </form>
+    }
+
+    @if (Model.RemovedWithCopies.Count > 0)
+    {
+        <p sp-can="operate" class="mt-4 text-sm text-secondary">
+            Removed, with snapshots or backups to restore:
+            @for (var i = 0; i < Model.RemovedWithCopies.Count; i++)
+            {
+                var removedName = Model.RemovedWithCopies[i];
+                <a asp-page="/Engine/Volumes/Backups" asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@removedName"
+                   class="font-mono text-xs hover:underline">@removedName</a>@(i < Model.RemovedWithCopies.Count - 1 ? ", " : ".")
+            }
+        </p>
     }
 </div>

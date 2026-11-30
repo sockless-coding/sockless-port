@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Sockless.Port.Backup;
 using Sockless.Port.Engines;
+using Sockless.Port.Volumes;
 
 namespace Sockless.Port.Maintenance;
 
@@ -9,10 +10,12 @@ namespace Sockless.Port.Maintenance;
 /// Runs scheduled backups and prunes when they're due, checking every five minutes. A backup is
 /// due its interval after the last one that worked (an hour after one that failed); a prune its
 /// interval after the last run, and only while its endpoint is online. Due times come from the
-/// maintenance history, so they survive restarts.
+/// maintenance history, so they survive restarts. Volume snapshots and backups are due like
+/// backups, per volume, while their endpoint is online; prunes run after them.
 /// </summary>
 public sealed partial class MaintenanceSchedule(ScheduledBackups backups, PruneSchedules prunes, PruneRunner runner, MaintenanceLog log,
-    EngineConnections connections, TimeProvider time, ILogger<MaintenanceSchedule> logger) : BackgroundService
+    EngineConnections connections, TimeProvider time, ILogger<MaintenanceSchedule> logger, VolumeSchedules? volumeSchedules = null, VolumeJobs? volumeJobs = null)
+    : BackgroundService
 {
     public static readonly TimeSpan Tick = TimeSpan.FromMinutes(5);
 
@@ -59,6 +62,9 @@ public sealed partial class MaintenanceSchedule(ScheduledBackups backups, PruneS
             }
         }
 
+        await RunVolumesAsync(cancellationToken);
+
+        now = time.GetUtcNow();
         var latest = await log.LatestAsync(cancellationToken);
         foreach (var prune in (await prunes.AllAsync(cancellationToken)).Values)
         {
@@ -71,6 +77,35 @@ public sealed partial class MaintenanceSchedule(ScheduledBackups backups, PruneS
             }
             catch (PruneBusyException)
             {
+            }
+        }
+    }
+
+    /// <summary>Takes the volume snapshots and backups that are due, one after another.</summary>
+    private async Task RunVolumesAsync(CancellationToken cancellationToken)
+    {
+        if (volumeSchedules is null || volumeJobs is null)
+            return;
+        var all = await volumeSchedules.AllAsync(cancellationToken);
+        if (all.Count == 0)
+            return;
+        var snapshots = await log.LatestBySubjectAsync(MaintenanceTask.VolumeSnapshot, cancellationToken);
+        var volumeBackups = await log.LatestBySubjectAsync(MaintenanceTask.VolumeBackup, cancellationToken);
+        foreach (var schedule in all)
+        {
+            foreach (var (task, interval, runs) in new[]
+                     {
+                         (MaintenanceTask.VolumeSnapshot, schedule.SnapshotIntervalHours, snapshots),
+                         (MaintenanceTask.VolumeBackup, schedule.BackupIntervalHours, volumeBackups),
+                     })
+            {
+                var now = time.GetUtcNow();
+                var (latest, succeeded) = runs.GetValueOrDefault((schedule.EndpointId, schedule.VolumeName));
+                if (connections.Get(schedule.EndpointId) is not { Client: not null } connection
+                    || VolumeSchedules.Next(interval, latest, succeeded, now) is not { } due || due > now)
+                    continue;
+                if (await volumeJobs.RunScheduledAsync(connection, schedule, task, now, cancellationToken) is { ScheduleRemoved: true })
+                    break;
             }
         }
     }
