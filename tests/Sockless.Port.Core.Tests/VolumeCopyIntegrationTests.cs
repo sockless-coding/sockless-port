@@ -127,10 +127,9 @@ public sealed class VolumeCopyIntegrationTests : IAsyncLifetime
         var before = VolumeSnapshots.Of(await _client.ListVolumesAsync(ct), _volume).Single(s => s.Reason == SnapshotReason.BeforeRestore);
         Assert.Equal("junk\n", await RunAsync(before.Name, "cat /v/junk.txt"));
 
-        // A prune of every unused volume keeps snapshots (limited to this test's snapshots, as tests run in parallel).
-        var pruned = await _client.PruneVolumesAsync(includeNamed: true, label: $"{VolumeSnapshots.OfLabel}={_volume}", ct, withoutLabel: VolumeSnapshots.OfLabel);
-        Assert.Empty(pruned.VolumesDeleted ?? []);
-        Assert.Equal(2, VolumeSnapshots.Of(await _client.ListVolumesAsync(ct), _volume).Count);
+        // That prunes keep snapshots isn't checked here: it takes an unscoped prune of every unused volume, which
+        // would remove other tests' volumes (scoping it with a label filter as well doesn't work: Podman 4 ORs
+        // label and label!). The filter sent is checked in VolumeNetworkUnitTests.
     }
 
     [Fact]
