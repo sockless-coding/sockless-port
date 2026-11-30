@@ -128,24 +128,40 @@ public sealed class StackJobs(ComposeCli compose, DockerCli docker, StackStore s
     /// <paramref name="run"/> does the work (see <c>Moves.StackMoves</c>); its checks come first.
     /// </summary>
     /// <exception cref="StackJobRejectedException">Either side is busy, or the target runs too many jobs.</exception>
-    internal StackJob StartMove(EngineConnection source, EngineConnection target, string stackName, Func<StackJob, Task<StackJobStatus>> run)
+    internal StackJob StartMove(EngineConnection source, EngineConnection target, string stackName, Func<StackJob, Task<StackJobStatus>> run) =>
+        StartOwn(target, source, stackName, StackOperation.Move, $"Moving {stackName} to {target.Name}", $"from {source.Name}",
+            "Cancelled. What was already done stays done: check both endpoints.", run);
+
+    /// <summary>
+    /// Starts a conversion of standalone containers into <paramref name="stackName"/> as a job of
+    /// that stack. <paramref name="run"/> does the work (see <c>ContainerConversions</c>).
+    /// </summary>
+    /// <exception cref="StackJobRejectedException">The stack is busy, or the endpoint runs too many jobs.</exception>
+    internal StackJob StartConvert(EngineConnection connection, string stackName, Func<StackJob, Task<StackJobStatus>> run) =>
+        StartOwn(connection, null, stackName, StackOperation.Convert, $"Converting containers into {stackName}", null,
+            "Cancelled. The original containers were put back where that was possible: check them and the stack.", run);
+
+    /// <summary>A job whose steps <paramref name="run"/> takes, rather than the operation's own.</summary>
+    /// <param name="source">For a move, the other endpoint whose stack is kept busy too.</param>
+    private StackJob StartOwn(EngineConnection connection, EngineConnection? source, string stackName, StackOperation operation, string title, string? detail,
+        string cancelled, Func<StackJob, Task<StackJobStatus>> run)
     {
         StackJob job;
         lock (_startGate)
         {
             Prune();
-            if (IsBusy(source.Id, stackName) || IsBusy(target.Id, stackName))
+            if (IsBusy(connection.Id, stackName) || (source is not null && IsBusy(source.Id, stackName)))
                 throw new StackJobRejectedException($"Something is already running on {stackName}. Wait for it to finish.");
-            if (_jobs.Values.Count(j => j.IsRunning && j.EndpointId == target.Id) >= MaxRunningPerEndpoint)
-                throw new StackJobRejectedException($"{MaxRunningPerEndpoint} stack jobs are already running on {target.Name}. Wait for one to finish.");
-            job = new StackJob(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), target.Id, stackName, StackOperation.Move, time.GetUtcNow(), _stopping.Token)
+            if (_jobs.Values.Count(j => j.IsRunning && j.EndpointId == connection.Id) >= MaxRunningPerEndpoint)
+                throw new StackJobRejectedException($"{MaxRunningPerEndpoint} stack jobs are already running on {connection.Name}. Wait for one to finish.");
+            job = new StackJob(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), connection.Id, stackName, operation, time.GetUtcNow(), _stopping.Token)
             {
-                SourceEndpointId = source.Id,
+                SourceEndpointId = source?.Id,
             };
             _jobs[job.Id] = job;
         }
-        job.Work = work?.Start(Work.WorkKind.Stack, $"Moving {stackName} to {target.Name}", target.Id, target.Name, stackName, $"from {source.Name}");
-        _ = RunJobAsync(job, target, "Cancelled. What was already done stays done: check both endpoints.", () => run(job));
+        job.Work = work?.Start(Work.WorkKind.Stack, title, connection.Id, connection.Name, stackName, detail);
+        _ = RunJobAsync(job, connection, cancelled, () => run(job));
         return job;
     }
 
@@ -173,6 +189,7 @@ public sealed class StackJobs(ComposeCli compose, DockerCli docker, StackStore s
         StackOperation.Fetch => "Fetching",
         StackOperation.Sync => "Syncing",
         StackOperation.Move => "Moving",
+        StackOperation.Convert => "Converting",
         _ => "Running",
     };
 
@@ -519,6 +536,7 @@ public sealed class StackJobs(ComposeCli compose, DockerCli docker, StackStore s
         StackOperation.Fetch => "fetch",
         StackOperation.Sync => "fetch and deploy",
         StackOperation.Move => "move",
+        StackOperation.Convert => "convert",
         _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
     };
 

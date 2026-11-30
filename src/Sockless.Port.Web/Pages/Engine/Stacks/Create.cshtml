@@ -34,6 +34,7 @@
             <a asp-page="/Engine/Stacks/Create" asp-route-endpointId="@Model.EndpointId" class="tab" aria-current="@(Model.FromGit ? null : "page")">Write the files</a>
             <a asp-page="/Engine/Stacks/Create" asp-route-endpointId="@Model.EndpointId" asp-route-source="@CreateModel.GitSourceKey" class="tab"
                aria-current="@(Model.FromGit ? "page" : null)">From a git repository</a>
+            <a asp-page="/Engine/Stacks/FromContainers" asp-route-endpointId="@Model.EndpointId" class="tab">From containers</a>
         </nav>
     }
 

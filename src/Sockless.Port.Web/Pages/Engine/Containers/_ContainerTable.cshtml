@@ -52,6 +52,10 @@
                 <button sp-can="write" type="submit" name="action" value="restart" class="btn-soft" data-bulk-action disabled>
                     <icon name="arrow-path" class="h-4 w-4" /> Restart
                 </button>
+                <button sp-can="write" type="submit" name="action" value="stack" class="btn-soft" data-bulk-action disabled
+                        title="Make a stack from the selected containers. You check its compose file before anything changes.">
+                    <icon name="rectangle-stack" class="h-4 w-4" /> Make a stack
+                </button>
                 <button sp-can="write" type="submit" name="action" value="remove" class="btn-soft danger" data-bulk-action disabled
                         data-confirm-bulk="Remove {list}? Running containers are stopped first. Named volumes are kept.">
                     <icon name="trash" class="h-4 w-4" /> Remove

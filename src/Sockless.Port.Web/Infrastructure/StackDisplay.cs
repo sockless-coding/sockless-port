@@ -53,6 +53,7 @@ public static class StackDisplay
         StackOperation.Fetch => "Fetch",
         StackOperation.Sync => "Fetch and deploy",
         StackOperation.Move => "Move",
+        StackOperation.Convert => "Convert",
         _ => operation.ToString(),
     };
 
@@ -69,6 +70,7 @@ public static class StackDisplay
         StackOperation.Fetch => "Fetching",
         StackOperation.Sync => "Fetching and deploying",
         StackOperation.Move => "Moving",
+        StackOperation.Convert => "Converting",
         _ => operation.ToString(),
     };
 

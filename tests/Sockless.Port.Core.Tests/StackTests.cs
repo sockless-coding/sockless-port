@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Sockless.Port.Containers;
 using Sockless.Port.Docker;
 using Sockless.Port.Docker.Models;
@@ -302,6 +303,54 @@ public sealed class ComposeCliTests
 
 public sealed class StackAdopterTests
 {
+    private static ContainerInspect Standalone(string name, IReadOnlyList<string> networks, IReadOnlyList<MountPoint> mounts) => new()
+    {
+        Id = name.PadRight(64, 'f'),
+        Name = $"/{name}",
+        Image = "sha256:abc",
+        Config = new ContainerConfig { Image = "postgres:17", Env = ["PGDATA=/data"] },
+        HostConfig = new HostConfig { NetworkMode = networks.FirstOrDefault() },
+        Mounts = mounts,
+        NetworkSettings = new NetworkSettings { Networks = networks.ToDictionary(n => n, _ => new EndpointSettings()) },
+    };
+
+    [Fact]
+    public void Standalone_containers_keep_their_names_volumes_and_networks_as_they_are()
+    {
+        var anonymous = new string('a', 64);
+        var db = Standalone("db", ["bridge"],
+        [
+            new MountPoint { Type = "volume", Name = "db_data", Destination = "/data", ReadWrite = true },
+            new MountPoint { Type = "volume", Name = anonymous, Destination = "/var/lib/postgresql/data", ReadWrite = true },
+        ]);
+        // On the default bridge and a network named like the stack's own: both used as they are.
+        var web = Standalone("web", ["bridge", "app_front"], []);
+        var image = new ImageConfig { Volumes = new Dictionary<string, EmptyObject> { ["/var/lib/postgresql/data"] = new() } };
+
+        var yaml = StackAdopter.Rebuild("app",
+            [new StackAdopter.ServiceSource("db", db, null, image), new StackAdopter.ServiceSource("web", web, null, image)], standalone: true);
+
+        Assert.StartsWith("# Made by Sockless Port from the containers db, web.\n", yaml, StringComparison.Ordinal);
+        Assert.Contains("  db:\n    image: \"postgres:17\"\n    container_name: \"db\"\n", yaml, StringComparison.Ordinal);
+        Assert.Contains("  web:\n    image: \"postgres:17\"\n    container_name: \"web\"\n", yaml, StringComparison.Ordinal);
+        // The image's VOLUME keeps the container's anonymous volume, by its name.
+        Assert.Contains($"      - \"db_data:/data\"\n      - \"{anonymous}:/var/lib/postgresql/data\"\n", yaml, StringComparison.Ordinal);
+        Assert.Contains("    network_mode: \"bridge\"\n", yaml, StringComparison.Ordinal);
+        Assert.Contains("    networks:\n      - \"app_front\"\n", yaml, StringComparison.Ordinal);
+        Assert.Equal(1, Regex.Count(yaml, "network_mode"));
+        Assert.Contains($"volumes:\n  {StackAdopter.Key(anonymous)}:\n    external: true\n    name: \"{anonymous}\"\n  db_data:\n    external: true\n    name: \"db_data\"\n",
+            yaml, StringComparison.Ordinal);
+        Assert.Contains("networks:\n  app_front:\n    external: true\n    name: \"app_front\"\n", yaml, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("web", "web")]
+    [InlineData("My.App", "my-app")]
+    [InlineData("_x_", "x")]
+    [InlineData("..", "stack")]
+    public void A_stack_name_is_suggested_from_the_first_container(string container, string expected) =>
+        Assert.Equal(expected, ContainerConversions.SuggestName([container, "other"]));
+
     [Fact]
     public void Values_are_quoted_and_dollars_doubled_so_compose_doesnt_interpolate_them()
     {

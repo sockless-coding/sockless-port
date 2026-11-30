@@ -115,6 +115,11 @@
                                     <icon name="arrow-right-start-on-rectangle" class="h-4 w-4" /> Move to another endpoint
                                 </a>
                             </div>
+                            <div class="mb-3">
+                                <a asp-page="/Engine/Stacks/FromContainers" asp-route-endpointId="@Model.EndpointId" asp-route-ids="@container.Id" class="btn-soft">
+                                    <icon name="rectangle-stack" class="h-4 w-4" /> Make a stack of it
+                                </a>
+                            </div>
                         }
                     }
                     <div>

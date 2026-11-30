@@ -29,6 +29,9 @@ public enum StackOperation
 
     /// <summary>Move the stack to another endpoint: a job of the target's stack that also keeps the source's busy (<see cref="StackJob.SourceEndpointId"/>).</summary>
     Move,
+
+    /// <summary>Replace containers that weren't in a stack with the stack's own (see <c>ContainerConversions</c>).</summary>
+    Convert,
 }
 
 /// <summary>Where a stack job is. Switch on it exhaustively.</summary>

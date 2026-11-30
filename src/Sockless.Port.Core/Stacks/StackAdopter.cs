@@ -97,13 +97,28 @@ public static class StackAdopter
     internal sealed record ServiceSource(string Name, ContainerInspect Container, JsonObject? Raw, ImageConfig? Image);
 
     /// <summary>The compose YAML for <paramref name="services"/>.</summary>
-    internal static string Rebuild(string project, IReadOnlyList<ServiceSource> services)
+    /// <param name="standalone">
+    /// The containers weren't made by Compose (<see cref="ContainerConversions"/>): they keep their
+    /// names, every volume and network is used as it is (external), anonymous volumes are kept by
+    /// their name so their data stays, and a container only on the default bridge stays on it.
+    /// </param>
+    internal static string Rebuild(string project, IReadOnlyList<ServiceSource> services, bool standalone = false)
     {
         var yaml = new StringBuilder();
-        yaml.Append("# Rebuilt by Sockless Port from the containers of ").Append(project).Append(".\n");
-        yaml.Append("# Check it before deploying: containers don't record build:, depends_on:, profiles: or\n");
-        yaml.Append("# healthchecks the way Compose wrote them, and settings the image provides are left out.\n");
+        if (standalone)
+        {
+            yaml.Append("# Made by Sockless Port from the containers ").Append(string.Join(", ", services.Select(s => s.Container.DisplayName))).Append(".\n");
+            yaml.Append("# Check it before converting: containers don't record depends_on: or how their images\n");
+            yaml.Append("# were built, and settings the image provides are left out.\n");
+        }
+        else
+        {
+            yaml.Append("# Rebuilt by Sockless Port from the containers of ").Append(project).Append(".\n");
+            yaml.Append("# Check it before deploying: containers don't record build:, depends_on:, profiles: or\n");
+            yaml.Append("# healthchecks the way Compose wrote them, and settings the image provides are left out.\n");
+        }
         yaml.Append("services:\n");
+        string? Own(string name) => standalone ? null : StackAdopter.Own(project, name);
 
         var volumes = new SortedDictionary<string, string?>(StringComparer.Ordinal);  // key → external name, or null for the project's own
         var networks = new SortedDictionary<string, string?>(StringComparer.Ordinal);
@@ -120,7 +135,7 @@ public static class StackAdopter
             Scalar(yaml, 2, "image", config?.Image ?? c.Image ?? "");
 
             var name = c.DisplayName;
-            if (!IsDefaultName(project, service.Name, name))
+            if (standalone || !IsDefaultName(project, service.Name, name))
                 Scalar(yaml, 2, "container_name", name);
 
             if (config?.Entrypoint is { Count: > 0 } entrypoint && !Same(entrypoint, image?.Entrypoint))
@@ -153,14 +168,19 @@ public static class StackAdopter
                     case "bind" when mount.Source is { Length: > 0 } source:
                         mounts.Add($"{source}:{mount.Destination}{ro}");
                         break;
+                    case "volume" when mount.Name is { } volume && IsAnonymous(volume) && standalone:
+                        // A fresh one would lose its data: mount the same volume by its name.
+                        volumes[volume] = volume;
+                        mounts.Add($"{volume}:{mount.Destination}{ro}");
+                        break;
                     case "volume" when mount.Name is { } volume && IsAnonymous(volume):
                         // The image's VOLUME gets a fresh anonymous volume anyway.
                         if (image?.Volumes?.ContainsKey(mount.Destination ?? "") != true)
                             mounts.Add(mount.Destination ?? "");
                         break;
                     case "volume" when mount.Name is { } volume:
-                        var key = Own(project, volume) ?? volume;
-                        volumes[key] = Own(project, volume) is null ? volume : null;
+                        var key = Own(volume) ?? volume;
+                        volumes[key] = Own(volume) is null ? volume : null;
                         mounts.Add($"{key}:{mount.Destination}{ro}");
                         break;
                 }
@@ -176,16 +196,20 @@ public static class StackAdopter
             else
             {
                 var joined = (c.NetworkSettings?.Networks?.Keys ?? []).Order(StringComparer.Ordinal).ToList();
+                // Compose can join the engine's default bridge only on its own (network_mode), not
+                // alongside other networks.
+                if (standalone && joined.RemoveAll(IsDefaultBridge) > 0 && joined.Count == 0)
+                    Scalar(yaml, 2, "network_mode", "bridge");
                 var keys = new List<string>();
                 foreach (var network in joined)
                 {
-                    if (network == $"{project}_default")
+                    if (!standalone && network == $"{project}_default")
                     {
                         keys.Add("default");
                         continue;
                     }
-                    var key = Own(project, network) ?? network;
-                    networks[key] = Own(project, network) is null ? network : null;
+                    var key = Own(network) ?? network;
+                    networks[key] = Own(network) is null ? network : null;
                     keys.Add(key);
                 }
                 if (keys is not ([] or ["default"]))
@@ -265,7 +289,10 @@ public static class StackAdopter
     private static bool IsDefaultName(string project, string service, string name) =>
         name.StartsWith($"{project}-{service}-", StringComparison.Ordinal) || name.StartsWith($"{project}_{service}_", StringComparison.Ordinal);
 
-    private static bool IsAnonymous(string name) => name is { Length: 64 } && name.All(char.IsAsciiHexDigitLower);
+    /// <summary>The engine's default network: <c>bridge</c> on Docker, <c>podman</c> on Podman.</summary>
+    internal static bool IsDefaultBridge(string network) => network is "bridge" or "podman";
+
+    internal static bool IsAnonymous(string name) => name is { Length: 64 } && name.All(char.IsAsciiHexDigitLower);
 
     private static bool Same(IReadOnlyList<string> a, IReadOnlyList<string>? b) => b is not null && a.SequenceEqual(b, StringComparer.Ordinal);
 

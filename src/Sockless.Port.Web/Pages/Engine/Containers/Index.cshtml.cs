@@ -62,6 +62,12 @@ public sealed class IndexModel(EngineConnections connections, ContainerListing l
     /// <summary>One action on one or more containers (the row buttons post a single id).</summary>
     public async Task<IActionResult> OnPostBulkAsync(string? action, string[] ids, bool removeVolumes, CancellationToken cancellationToken)
     {
+        if (action == "stack" && ids.Length > 0)
+        {
+            // Changes nothing yet: the stack's page checks the containers and shows the file first.
+            AuditTrail.Skip(HttpContext);
+            return RedirectToPage("/Engine/Stacks/FromContainers", new { endpointId = EndpointId, ids });
+        }
         if (!Enum.TryParse<ContainerAction>(action, ignoreCase: true, out var verb) || ids.Length == 0)
         {
             Flash.Error(TempData, ids.Length == 0 ? "Select one or more containers first." : "Unknown action.");

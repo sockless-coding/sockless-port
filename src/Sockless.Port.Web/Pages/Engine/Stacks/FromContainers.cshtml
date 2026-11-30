@@ -1,0 +1,181 @@
+@page "/endpoints/{endpointId:int}/stacks/create/containers"
+@model Sockless.Port.Web.Pages.Engine.Stacks.FromContainersModel
+@using Sockless.Port.Moves
+@{
+    ViewData["Title"] = "Create stack from containers";
+    var plan = Model.Plan;
+    var chosen = Model.Ids.ToHashSet(StringComparer.Ordinal);
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <nav aria-label="Breadcrumb" class="mb-3 font-mono text-xs text-secondary">
+        <a asp-page="/Engine/Stacks/Index" asp-route-endpointId="@Model.EndpointId" class="hover:underline">Stacks</a>
+        <span class="text-line-accent" aria-hidden="true">/</span>
+        <a asp-page="/Engine/Stacks/Create" asp-route-endpointId="@Model.EndpointId" class="hover:underline">Create</a>
+        <span class="text-line-accent" aria-hidden="true">/</span>
+        <span aria-current="page">From containers</span>
+    </nav>
+    <div class="mb-6">
+        <h2 class="page-title">Create stack</h2>
+        <p class="mt-1 text-secondary">
+            A Compose project on @Model.Connection.Name made from containers that aren't in a stack. Their settings become its compose file, and
+            converting replaces them with the stack's containers, under the same names and with the same volumes.
+        </p>
+    </div>
+
+    <nav aria-label="Where the files come from" class="tabs mb-6">
+        <a asp-page="/Engine/Stacks/Create" asp-route-endpointId="@Model.EndpointId" class="tab">Write the files</a>
+        <a asp-page="/Engine/Stacks/Create" asp-route-endpointId="@Model.EndpointId" asp-route-source="@CreateModel.GitSourceKey" class="tab">From a git repository</a>
+        <a asp-page="/Engine/Stacks/FromContainers" asp-route-endpointId="@Model.EndpointId" class="tab" aria-current="page">From containers</a>
+    </nav>
+
+    @if (Model.Client is null)
+    {
+        <partial name="_EndpointStateCallout" model="Model.Connection" />
+    }
+    else
+    {
+        @if (Model.Error is not null)
+        {
+            <div class="callout danger mb-4" role="alert">
+                <icon name="exclamation-triangle" class="h-5 w-5" />
+                <p>@Model.Error</p>
+            </div>
+        }
+
+        @if (Model.Candidates.Count == 0 && Model.Error is null)
+        {
+            <section class="card">
+                <div class="empty-state">
+                    <icon name="cube" class="h-12 w-12" stroke-width="1.5" />
+                    <p class="text-base text-heading">Every container is in a stack already</p>
+                    <p class="text-secondary">Only containers outside stacks, pods and swarm services can become a stack.</p>
+                </div>
+            </section>
+        }
+        else if (Model.Candidates.Count > 0)
+        {
+            <form method="get" class="card mb-6 space-y-4" aria-labelledby="choose-title">
+                <h3 id="choose-title" class="section-title">Containers</h3>
+                <div class="field max-w-md">
+                    <label for="stack-name">Stack name</label>
+                    <input id="stack-name" name="name" value="@Model.Name" class="font-mono" placeholder="Named after the first container" autocomplete="off" spellcheck="false"
+                           aria-describedby="stack-name-hint" />
+                    <p class="hint" id="stack-name-hint">Lower-case letters, digits, - and _. The containers keep their own names.</p>
+                </div>
+                <div class="table-wrap">
+                    <table class="table table-middle">
+                        <caption class="sr-only">Containers that aren't in a stack</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col" class="w-8"><input type="checkbox" data-select-all aria-label="Select all containers" /></th>
+                                <th scope="col">Name</th>
+                                <th scope="col">State</th>
+                                <th scope="col">Image</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var container in Model.Candidates)
+                            {
+                                var name = container.DisplayName;
+                                <tr>
+                                    <td>
+                                        <input type="checkbox" name="ids" value="@container.Id" id="pick-@container.Id" checked="@chosen.Contains(container.Id)"
+                                               aria-label="Select @name" />
+                                    </td>
+                                    <th scope="row"><label for="pick-@container.Id" class="font-semibold">@name</label></th>
+                                    <td><partial name="_StatusBadge" model="ContainerStatus.FromSummary(container).State" /></td>
+                                    <td class="max-w-[24rem] truncate font-mono text-xs" title="@container.Image">@container.Image</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <button type="submit" class="btn-soft"><icon name="magnifying-glass" class="h-4 w-4" /> Check and make the file</button>
+            </form>
+        }
+
+        @if (plan is not null)
+        {
+            <section class="card mb-6" aria-labelledby="checks-title">
+                <h3 id="checks-title" class="section-title">What the checks found</h3>
+                @if (plan.Findings.Count == 0)
+                {
+                    <p class="text-secondary">Nothing stands in the way.</p>
+                }
+                else
+                {
+                    <ul class="space-y-2">
+                        @foreach (var finding in plan.Findings.OrderByDescending(f => f.Severity))
+                        {
+                            <li class="flex items-start gap-3">
+                                @switch (finding.Severity)
+                                {
+                                    case MoveSeverity.Blocker:
+                                        <span class="badge danger shrink-0">Blocks it</span>
+                                        break;
+                                    case MoveSeverity.Warning:
+                                        <span class="badge warning shrink-0">Check first</span>
+                                        break;
+                                    default:
+                                        <span class="badge-stat shrink-0">Note</span>
+                                        break;
+                                }
+                                <span>@finding.Message</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            @if (plan.CanConvert)
+            {
+                var names = string.Join(", ", plan.Containers.Select(c => c.Name));
+                <form method="post" class="space-y-6" novalidate>
+                    <input type="hidden" name="name" value="@Model.Name" />
+                    @foreach (var id in Model.Ids)
+                    {
+                        <input type="hidden" name="ids" value="@id" />
+                    }
+
+                    <div class="space-y-3">
+                        <partial name="_StackValidation" model="Model.Validation" />
+                    </div>
+
+                    <partial name="_StackFiles" model="Model.Input" />
+
+                    <section class="card space-y-4" aria-labelledby="convert-title">
+                        <h3 id="convert-title" class="section-title">Convert into @Model.Name</h3>
+                        <ol class="list-decimal space-y-1 pl-5 text-secondary">
+                            <li>The file is saved as the stack @Model.Name.</li>
+                            <li>@names @(plan.Containers.Count == 1 ? "is" : "are") stopped and renamed out of the way.</li>
+                            <li>The stack is deployed: its containers take the same names, ports and volumes.</li>
+                            <li>The original @(plan.Containers.Count == 1 ? "container is" : "containers are") removed. Volumes are kept.</li>
+                        </ol>
+                        <p class="text-secondary">If the deploy fails, what Compose created is taken down and the containers are named and started as before. The stack keeps its files to fix.</p>
+                        <label class="flex items-start gap-2">
+                            <input type="checkbox" name="KeepOriginals" value="true" class="mt-1 accent-accent" checked="@Model.KeepOriginals" />
+                            <span>
+                                Keep the original containers
+                                <span class="block text-xs text-secondary">Stopped and renamed (<span class="font-mono">name-replaced-time</span>), to remove once the stack works.</span>
+                            </span>
+                        </label>
+                        <div class="flex flex-wrap items-center justify-end gap-2">
+                            @{
+                                var validateUrl = Url.Page("/Engine/Stacks/FromContainers", "Validate", new { endpointId = Model.EndpointId });
+                            }
+                            <button type="submit" class="btn-soft" formnovalidate formaction="@validateUrl"
+                                    hx-post="@validateUrl" hx-target="#stack-validation" hx-swap="outerHTML">
+                                <icon name="document-check" class="h-4 w-4" /> Validate
+                            </button>
+                            <button type="submit" class="btn-primary"
+                                    data-confirm="Convert @names into the stack @Model.Name? @(plan.Containers.Count == 1 ? "It stops" : "They stop") while the stack's containers replace @(plan.Containers.Count == 1 ? "it" : "them").">
+                                <icon name="rectangle-stack" class="h-4 w-4" /> Convert into a stack
+                            </button>
+                        </div>
+                    </section>
+                </form>
+            }
+        }
+    }
+</div>
