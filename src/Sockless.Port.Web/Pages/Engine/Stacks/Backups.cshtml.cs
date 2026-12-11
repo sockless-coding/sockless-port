@@ -70,7 +70,10 @@ public sealed class BackupsModel(EngineConnections connections, StackStore store
         {
             // The view says the engine failed when it lists the sets.
         }
-        return await actions.ViewAsync(this, Group, volumes, VolumeSetActions.BindMounts(Project.Containers.SelectMany(c => c.Mounts ?? [])), Unsupported,
+        var view = await actions.ViewAsync(this, Group, volumes, VolumeSetActions.BindMounts(Project.Containers.SelectMany(c => c.Mounts ?? [])), Unsupported,
             "/Engine/Stacks/Backups", new { endpointId = EndpointId, stackName = StackName }, cancellationToken);
+        return IsManaged && !IsGit && !IsSwarm
+            ? view with { BindMountsUrl = Url.Page("/Engine/Stacks/BindMounts", new { endpointId = EndpointId, stackName = StackName }) }
+            : view;
     }
 }

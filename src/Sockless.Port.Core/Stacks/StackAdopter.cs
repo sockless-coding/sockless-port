@@ -18,6 +18,12 @@ public sealed record AdoptedStack(StackContent Content, string? Source)
 
     /// <summary>Why a file that should have been readable wasn't, when it was rebuilt anyway.</summary>
     public string? Note { get; init; }
+
+    /// <summary>
+    /// Relative bind mounts of the file read that now name the host folders the containers mount:
+    /// the stack runs from Sockless Port's own folder, where <c>./data</c> would be a new, empty one.
+    /// </summary>
+    public IReadOnlyList<PinnedBind> Pinned { get; init; } = [];
 }
 
 /// <summary>
@@ -39,13 +45,13 @@ public static class StackAdopter
         CancellationToken cancellationToken = default)
     {
         if (TryReadOriginal(project) is { } original)
-            return original;
+            return Pin(original, project);
 
         string? note = null;
         try
         {
             if (await PortainerStacks.FindAsync(project, portainer, cancellationToken) is { } files)
-                return new AdoptedStack(files.Content, files.ComposePath) { Portainer = files };
+                return Pin(new AdoptedStack(files.Content, files.ComposePath) { Portainer = files }, project);
             if (PortainerStacks.LooksDeployedByPortainer(project))
                 note = "It looks like Portainer deployed it, but no Portainer container on an endpoint you operate has its files.";
         }
@@ -72,6 +78,24 @@ public static class StackAdopter
         }
         return new AdoptedStack(new StackContent(Rebuild(project.Name, services), ""), null) { Note = note };
     }
+
+    /// <summary>
+    /// Points the read file's relative bind mounts at the host folders the project's containers
+    /// mount, else at the folder Compose ran in (for Portainer, its stack folder: Compose resolved
+    /// <c>./data</c> there, inside Portainer's container, and the engine took that path on its host).
+    /// </summary>
+    private static AdoptedStack Pin(AdoptedStack adopted, ComposeProject project)
+    {
+        var (compose, pinned) = ComposeMounts.PinRelativeBinds(adopted.Content.Compose, (service, target) => MountedAt(project, service, target), project.WorkingDirectory);
+        return pinned.Count == 0 ? adopted : adopted with { Content = adopted.Content with { Compose = compose }, Pinned = pinned };
+    }
+
+    /// <summary>The host folder a container of <paramref name="service"/> bind-mounts at <paramref name="target"/>.</summary>
+    internal static string? MountedAt(ComposeProject project, string service, string target) =>
+        project.Containers
+            .Where(c => c.Labels?.GetValueOrDefault(ContainerLabels.ComposeService) == service)
+            .SelectMany(c => c.Mounts ?? [])
+            .FirstOrDefault(m => m.Type == "bind" && m.Destination == target && m.Source is { Length: > 0 })?.Source;
 
     /// <summary>The project's compose file and its folder's <c>.env</c>, if this server can read them.</summary>
     private static AdoptedStack? TryReadOriginal(ComposeProject project)

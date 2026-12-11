@@ -141,6 +141,15 @@ public sealed class StackJobs(ComposeCli compose, DockerCli docker, StackStore s
         StartOwn(connection, null, stackName, StackOperation.Convert, $"Converting containers into {stackName}", null,
             "Cancelled. The original containers were put back where that was possible: check them and the stack.", run);
 
+    /// <summary>
+    /// Starts turning bind mounts of <paramref name="stackName"/> into volumes as its job.
+    /// <paramref name="run"/> does the work (see <c>BindConversions</c>).
+    /// </summary>
+    /// <exception cref="StackJobRejectedException">The stack is busy, or the endpoint runs too many jobs.</exception>
+    internal StackJob StartBindConversion(EngineConnection connection, string stackName, Func<StackJob, Task<StackJobStatus>> run) =>
+        StartOwn(connection, null, stackName, StackOperation.BindsToVolumes, $"Turning the bind mounts of {stackName} into volumes", null,
+            "Cancelled. The stack's files and mounts were put back where that was possible: check the stack.", run);
+
     /// <summary>A job whose steps <paramref name="run"/> takes, rather than the operation's own.</summary>
     /// <param name="source">For a move, the other endpoint whose stack is kept busy too.</param>
     private StackJob StartOwn(EngineConnection connection, EngineConnection? source, string stackName, StackOperation operation, string title, string? detail,
@@ -190,6 +199,7 @@ public sealed class StackJobs(ComposeCli compose, DockerCli docker, StackStore s
         StackOperation.Sync => "Syncing",
         StackOperation.Move => "Moving",
         StackOperation.Convert => "Converting",
+        StackOperation.BindsToVolumes => "Moving bind mounts into volumes of",
         _ => "Running",
     };
 
@@ -537,6 +547,7 @@ public sealed class StackJobs(ComposeCli compose, DockerCli docker, StackStore s
         StackOperation.Sync => "fetch and deploy",
         StackOperation.Move => "move",
         StackOperation.Convert => "convert",
+        StackOperation.BindsToVolumes => "turn bind mounts into volumes of",
         _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
     };
 

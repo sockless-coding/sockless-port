@@ -32,6 +32,9 @@ public enum StackOperation
 
     /// <summary>Replace containers that weren't in a stack with the stack's own (see <c>ContainerConversions</c>).</summary>
     Convert,
+
+    /// <summary>Copy host folders the stack bind-mounts into volumes of its own, and mount those instead (see <c>BindConversions</c>).</summary>
+    BindsToVolumes,
 }
 
 /// <summary>Where a stack job is. Switch on it exhaustively.</summary>

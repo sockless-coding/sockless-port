@@ -91,6 +91,26 @@
         </div>
     }
 
+    @if (Model.Adopting && Model.AdoptPinned.Count > 0)
+    {
+        <div class="callout mb-4">
+            <icon name="folder" class="h-5 w-5" />
+            <div class="space-y-2">
+                <p>
+                    The file mounted folders relative to where it was deployed from. Here the stack runs from Sockless Port's own folder, where they'd be
+                    new and empty, so they now name the host folders the containers use:
+                </p>
+                <ul class="space-y-1 font-mono text-xs">
+                    @foreach (var pin in Model.AdoptPinned)
+                    {
+                        <li class="break-all">@pin.Service: @pin.Written → @pin.HostPath</li>
+                    }
+                </ul>
+                <p>Once it's adopted, you can turn them into volumes of the stack from its <span class="font-semibold">Snapshots and backups</span> tab.</p>
+            </div>
+        </div>
+    }
+
     <form method="post" class="space-y-6" novalidate asp-route-adopt="@Model.Adopt" asp-route-source="@(Model.FromGit ? CreateModel.GitSourceKey : null)">
         @if (!Model.Adopting)
         {

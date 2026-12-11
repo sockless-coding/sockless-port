@@ -290,16 +290,30 @@ public sealed class VolumeBrowser : IAsyncDisposable
         foreach (var leftover in await client.ListContainersAsync(filters, cancellationToken: cancellationToken))
             await RemoveAsync(client, leftover.Id);
         return await StartHelperAsync(client, $"sockless-port-copy-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}", PairHelperKind, to,
-            [(from, FromPath, true), (to, ToPath, false)], CopyLifetime, cancellationToken);
+            [("volume", from, FromPath, true), ("volume", to, ToPath, false)], CopyLifetime, cancellationToken);
+    }
+
+    /// <summary>
+    /// A pair helper (<see cref="PairHelperKind"/>) that mounts the host folder <paramref name="hostPath"/>
+    /// read-only at <see cref="FromPath"/> and the volume <paramref name="to"/> writable at
+    /// <see cref="ToPath"/>, with no network: for turning a stack's bind mount into a volume (from a
+    /// POST). Only folders the stack's own containers mount are given. The caller removes it with
+    /// <see cref="RemoveCopyHelperAsync"/>.
+    /// </summary>
+    internal async Task<string> StartBindCopyHelperAsync(DockerClient client, string hostPath, string to, CancellationToken cancellationToken)
+    {
+        await EnsureImageAsync(client, cancellationToken);
+        return await StartHelperAsync(client, $"sockless-port-copy-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}", PairHelperKind, to,
+            [("bind", hostPath, FromPath, true), ("volume", to, ToPath, false)], CopyLifetime, cancellationToken);
     }
 
     /// <summary>Creates and starts a helper that mounts the volume, has no network and ends after <paramref name="lifetime"/>.</summary>
     private Task<string> StartHelperAsync(DockerClient client, string volume, bool readOnly, TimeSpan lifetime, CancellationToken cancellationToken) =>
         StartHelperAsync(client, $"sockless-port-{(readOnly ? "files" : "write")}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}", HelperKind, volume,
-            [(volume, MountPath, readOnly)], lifetime, cancellationToken);
+            [("volume", volume, MountPath, readOnly)], lifetime, cancellationToken);
 
     private async Task<string> StartHelperAsync(DockerClient client, string name, string kind, string volume,
-        IReadOnlyList<(string Volume, string Target, bool ReadOnly)> mounts, TimeSpan lifetime, CancellationToken cancellationToken)
+        IReadOnlyList<(string Type, string Source, string Target, bool ReadOnly)> mounts, TimeSpan lifetime, CancellationToken cancellationToken)
     {
         var body = new JsonObject
         {
@@ -311,8 +325,8 @@ public sealed class VolumeBrowser : IAsyncDisposable
                 ["NetworkMode"] = "none",
                 ["Mounts"] = new JsonArray([.. mounts.Select(m => (JsonNode)new JsonObject
                 {
-                    ["Type"] = "volume",
-                    ["Source"] = m.Volume,
+                    ["Type"] = m.Type,
+                    ["Source"] = m.Source,
                     ["Target"] = m.Target,
                     ["ReadOnly"] = m.ReadOnly,
                 })]),

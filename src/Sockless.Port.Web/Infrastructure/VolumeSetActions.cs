@@ -14,6 +14,9 @@ public sealed record VolumeSetsView(int EndpointId, VolumeGroup Group, IReadOnly
     string Page, object RouteValues)
 {
     public bool Busy => BusyVolumes.Count > 0;
+
+    /// <summary>Where the host folders can be turned into volumes (a managed Compose stack's), when they can.</summary>
+    public string? BindMountsUrl { get; init; }
 }
 
 /// <summary>

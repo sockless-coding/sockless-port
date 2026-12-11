@@ -58,6 +58,9 @@ public sealed class CreateModel(EngineConnections connections, StackStore store,
     /// <summary>Why the project's file couldn't be used, when it was rebuilt.</summary>
     public string? AdoptNote { get; private set; }
 
+    /// <summary>Relative bind mounts of the file read that now name the host folders the containers use.</summary>
+    public IReadOnlyList<PinnedBind> AdoptPinned { get; private set; } = [];
+
     public bool Adopting => !string.IsNullOrEmpty(Adopt);
 
     public StackValidationView? Validation { get; private set; }
@@ -99,6 +102,7 @@ public sealed class CreateModel(EngineConnections connections, StackStore store,
             AdoptSource = adopted.Source;
             AdoptedFromPortainer = adopted.Portainer;
             AdoptNote = adopted.Note;
+            AdoptPinned = adopted.Pinned;
             Input = new StackInput { Name = Adopt, Compose = adopted.Content.Compose, Env = adopted.Content.Env };
         }
         catch (Exception ex) when (EngineFailures.IsFailure(ex, cancellationToken))

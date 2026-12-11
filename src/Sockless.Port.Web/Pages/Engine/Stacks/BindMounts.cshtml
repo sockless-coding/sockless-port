@@ -1,0 +1,142 @@
+@page "/endpoints/{endpointId:int}/stacks/{stackName}/bind-mounts"
+@model Sockless.Port.Web.Pages.Engine.Stacks.BindMountsModel
+@using Sockless.Port.Moves
+@{
+    ViewData["Title"] = $"{Model.StackName}: bind mounts to volumes";
+    var plan = Model.Plan;
+    var rows = Model.Rows.ToDictionary(r => r.HostPath, StringComparer.Ordinal);
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <partial name="_StackHeader" model="Model" />
+
+    <div class="mb-6 space-y-2">
+        <h3 class="section-title">Turn bind mounts into volumes</h3>
+        <p class="text-secondary">
+            Host folders mounted into the containers become volumes of the stack: listed and backed up with it, and moved with it to another endpoint.
+            The stack is stopped while each folder is copied into its volume (owners and modes kept), then deployed with the volumes in its compose file.
+            The folders on the host aren't changed or removed. If something fails, the file is put back and the stack deployed as before.
+        </p>
+    </div>
+
+    @if (Model.CheckError is not null)
+    {
+        <div class="callout danger mb-4" role="alert">
+            <icon name="exclamation-triangle" class="h-5 w-5" />
+            <p>@Model.CheckError</p>
+        </div>
+    }
+
+    @if (plan is not null)
+    {
+        @if (plan.Findings.Count > 0)
+        {
+            <section class="card mb-6" aria-labelledby="checks-title">
+                <h3 id="checks-title" class="section-title">What the checks found</h3>
+                <ul class="space-y-2">
+                    @foreach (var finding in plan.Findings.OrderByDescending(f => f.Severity))
+                    {
+                        <li class="flex items-start gap-3">
+                            @switch (finding.Severity)
+                            {
+                                case MoveSeverity.Blocker:
+                                    <span class="badge danger shrink-0">Blocks it</span>
+                                    break;
+                                case MoveSeverity.Warning:
+                                    <span class="badge warning shrink-0">Check first</span>
+                                    break;
+                                default:
+                                    <span class="badge-stat shrink-0">Note</span>
+                                    break;
+                            }
+                            <span>@finding.Message</span>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+
+        @if (plan.Folders.Count > 0)
+        {
+            <form method="post" class="space-y-4" novalidate>
+                <div class="table-wrap">
+                    <table class="table table-middle">
+                        <caption class="sr-only">Host folders the stack's containers mount</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col" class="w-8"><span class="sr-only">Turn into a volume</span></th>
+                                <th scope="col">Host folder</th>
+                                <th scope="col">Mounted by</th>
+                                <th scope="col">Volume</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{ var n = 0; }
+                            @for (var i = 0; i < plan.Folders.Count; i++)
+                            {
+                                var folder = plan.Folders[i];
+                                var row = rows.GetValueOrDefault(folder.HostPath);
+                                var id = $"bind-{i}";
+                                // Only folders that can be chosen are posted, numbered without gaps (list binding stops at one).
+                                var field = $"Rows[{n}]";
+                                if (folder.CanConvert)
+                                {
+                                    n++;
+                                }
+                                <tr>
+                                    <td>
+                                        @if (folder.CanConvert)
+                                        {
+                                            <input type="hidden" name="@(field).HostPath" value="@folder.HostPath" />
+                                            <input type="checkbox" name="@(field).Selected" value="true" id="@id" checked="@(row?.Selected ?? true)"
+                                                   aria-label="Turn @folder.HostPath into a volume" />
+                                            <input type="hidden" name="@(field).Selected" value="false" />
+                                        }
+                                    </td>
+                                    <th scope="row" class="break-all font-mono text-xs font-normal">
+                                        @if (folder.CanConvert)
+                                        {
+                                            <label for="@id">@folder.HostPath</label>
+                                        }
+                                        else
+                                        {
+                                            @folder.HostPath
+                                        }
+                                    </th>
+                                    <td class="font-mono text-xs">
+                                        @foreach (var use in folder.Uses)
+                                        {
+                                            <div class="break-all">@use.Service: @use.Target@(use.ReadOnly ? " (read-only)" : "")</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (folder.Problem is { } problem)
+                                        {
+                                            <span class="text-sm text-secondary">@problem</span>
+                                        }
+                                        else
+                                        {
+                                            <input name="@(field).Volume" value="@(row?.Volume ?? folder.Volume)" class="w-48 font-mono" autocomplete="off" spellcheck="false"
+                                                   aria-label="Volume for @folder.HostPath" aria-describedby="volume-hint" />
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="hint" id="volume-hint">
+                    The name in the compose file: letters, digits, _, . and -. On the engine the volume is <span class="font-mono">@(Model.StackName)_name</span>, the stack's own,
+                    so taking the stack down with its volumes removes it.
+                </p>
+                @if (plan.CanConvert)
+                {
+                    <button type="submit" sp-can="write" class="btn-primary" disabled="@Model.IsBusy"
+                            data-confirm="Stop @Model.StackName, copy the chosen folders into new volumes, and deploy it with them? The folders on the host are kept.">
+                        <icon name="arrow-down-on-square" class="h-4 w-4" /> Copy into volumes and deploy
+                    </button>
+                }
+            </form>
+        }
+    }
+</div>

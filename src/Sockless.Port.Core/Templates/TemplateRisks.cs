@@ -15,7 +15,7 @@ public static class TemplateRisks
 {
     private static readonly string[] PowerfulCapabilities = ["ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "NET_ADMIN", "DAC_READ_SEARCH", "SYS_BOOT", "SYS_TIME"];
 
-    private static readonly string[] SystemFolders = ["/", "/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/var/lib/docker", "/var/lib/containers", "/run", "/var/run", "/usr", "/lib", "/bin", "/sbin", "/home"];
+    internal static readonly string[] SystemFolders = ["/", "/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/var/lib/docker", "/var/lib/containers", "/run", "/var/run", "/usr", "/lib", "/bin", "/sbin", "/home"];
 
     /// <returns>The risks, or null when the file isn't YAML Sockless Port can read (Compose's validation says more).</returns>
     public static IReadOnlyList<TemplateRisk>? Find(string compose)

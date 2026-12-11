@@ -127,6 +127,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Moves.StackMoves>();
         services.AddSingleton<Moves.ContainerMoves>();
         services.AddSingleton<ContainerConversions>();
+        services.AddSingleton<BindConversions>();
         services.AddSingleton<GitStackTriggers>();
         services.AddHostedService(sp => sp.GetRequiredService<GitStackTriggers>());
 

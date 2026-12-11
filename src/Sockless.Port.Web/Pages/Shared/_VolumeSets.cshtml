@@ -64,6 +64,10 @@
         {
             <p class="text-sm text-secondary">
                 Folders of the host mounted into it aren't copied: <span class="break-all font-mono text-xs">@string.Join(", ", Model.BindMounts.Take(5))</span>@(Model.BindMounts.Count > 5 ? $" and {Model.BindMounts.Count - 5} more" : "").
+                @if (Model.BindMountsUrl is { } bindMountsUrl)
+                {
+                    <a sp-can="write" href="@bindMountsUrl" class="text-accent underline">Turn them into volumes</a>
+                }
             </p>
         }
         @if (canTake)

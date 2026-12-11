@@ -54,6 +54,7 @@ public static class StackDisplay
         StackOperation.Sync => "Fetch and deploy",
         StackOperation.Move => "Move",
         StackOperation.Convert => "Convert",
+        StackOperation.BindsToVolumes => "Bind mounts to volumes",
         _ => operation.ToString(),
     };
 
@@ -71,6 +72,7 @@ public static class StackDisplay
         StackOperation.Sync => "Fetching and deploying",
         StackOperation.Move => "Moving",
         StackOperation.Convert => "Converting",
+        StackOperation.BindsToVolumes => "Moving bind mounts into volumes",
         _ => operation.ToString(),
     };
 
