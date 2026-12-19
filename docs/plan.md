@@ -564,6 +564,20 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Tests:** tokens shown once, working for their own stack until removed; calls without a valid token; reading tokens refused; names; viewers.
 - **Not built:** the status of swarm stacks, other actions, tokens for a user or a whole endpoint, an expiry date, and moving tokens along with a stack.
 
+### Phase 27: Container networks
+
+- Connect a container to networks, and disconnect it, from the container's own page.
+- When the container belongs to a stack, optionally make the same change in the stack's compose file, so the next deploy doesn't undo it.
+
+**Status: done.** Notes:
+- **Page:** the *Networks* card of a container's overview has *Disconnect* per network and a form to connect (aliases, a fixed address). Containers on the host's network, without a network, sharing another container's or a pod's, and swarm tasks say why theirs can't be changed. The network's page has the same option.
+- **The option** (*Also in the compose file of shop*, on by default) shows for containers of Compose stacks Sockless Port manages. For stacks from git, and ones it doesn't manage, the container's page says that the change lasts until the next deploy.
+- **The order** (`Stacks/StackNetworks`): the new file is made and checked by Compose first, then the engine is asked, then the file is saved. A file that can't follow refuses the whole change; a refusal by the engine leaves the file alone. The file isn't deployed: the container has the change already, and the stack's page shows it as a change to deploy. The container also gets its service's name as an alias, as Compose would give it.
+- **The file** (`Stacks/ComposeNetworks`) is changed in place, so comments and formatting stay. A network is found by Compose's label, its `name:`, or `{stack}_{key}`; one the file doesn't know is declared `external: true`. A service without `networks:` keeps `default` beside the new one, a list becomes a mapping when the network has aliases or an address, and a service that leaves its last network gets `network_mode: none`. The result is read back and compared before it's used.
+- **Refused, to be changed by hand:** `network_mode:` other than `none`, services or networks shared through YAML anchors, `extends:` or `<<:` without networks of its own, one-line services, and networks whose name only a variable knows. The engine's own `bridge` network can't be in a service's `networks:`.
+- **Tests:** every form of `networks:` in and out, names and labels, what's refused, and the order of file and engine against an engine in memory; end to end (`LiveStackTests`) on Docker 29.10 and Podman 6.2, rootful and rootless: connected from the container's page and disconnected from the network's, each lasting through a deploy.
+- **Not built:** writing changes made earlier without the option, removing a declaration no service uses any more, changing the aliases or address of a connected network (disconnect and connect again), and the files of swarm stacks.
+
 ## Risks and notes
 
 - **Socket access is root on the host.** This is documented clearly. The server and agent run as non-root users in the docker group; a read-only socket mode (via a proxy) is an option for viewer-only setups.

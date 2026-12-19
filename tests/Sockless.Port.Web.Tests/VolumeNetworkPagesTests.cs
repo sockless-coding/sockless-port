@@ -75,6 +75,8 @@ public sealed class VolumeNetworkPagesTests : IDisposable
                      ("/endpoints/1/networks?handler=Remove", new() { ["ids"] = "abc" }),
                      ("/endpoints/1/networks?handler=Prune", new()),
                      ("/endpoints/1/networks/backend?handler=Remove", new()),
+                     ("/endpoints/1/containers/web?handler=ConnectNetwork", new() { ["network"] = "backend", ["updateStack"] = "true" }),
+                     ("/endpoints/1/containers/web?handler=DisconnectNetwork", new() { ["network"] = "backend" }),
                  })
         {
             var post = await browser.PostAsync(action, PortFactory.Form(csrf, fields), ct);

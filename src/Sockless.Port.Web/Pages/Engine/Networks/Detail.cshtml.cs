@@ -1,13 +1,13 @@
-using System.Net;
 using Microsoft.AspNetCore.Mvc;
-using Sockless.Port.Docker.Models;
+using Sockless.Port.Containers;
 using Sockless.Port.Engines;
+using Sockless.Port.Stacks;
 using Sockless.Port.Web.Infrastructure;
 
 namespace Sockless.Port.Web.Pages.Engine.Networks;
 
 /// <summary>A network's overview, and the handlers for connecting, disconnecting and removing.</summary>
-public sealed class DetailModel(EngineConnections connections) : NetworkPageModel(connections)
+public sealed class DetailModel(EngineConnections connections, StackNetworks networks) : NetworkPageModel(connections)
 {
     /// <summary>The network's tabs: route suffix → (page, label).</summary>
     public static readonly IReadOnlyList<(string Tab, string Page, string Label)> Tabs =
@@ -16,16 +16,46 @@ public sealed class DetailModel(EngineConnections connections) : NetworkPageMode
         ("inspect", "/Engine/Networks/Inspect", "Inspect"),
     ];
 
-    public void OnGet()
-    {
-    }
+    /// <summary>Attached container's ID → its stack, when Sockless Port can change that stack's compose file.</summary>
+    public IReadOnlyDictionary<string, StackNetworkLink> Stacks { get; private set; } = new Dictionary<string, StackNetworkLink>();
+
+    /// <summary>Some container that can be connected is in such a stack.</summary>
+    public bool OthersInStacks { get; private set; }
+
+    public async Task OnGetAsync(CancellationToken cancellationToken) => await LoadStacksAsync(cancellationToken);
 
     /// <summary>htmx refresh of the overview on engine events.</summary>
-    public IActionResult OnGetOverview() => Partial("_NetworkOverview", this);
+    public async Task<IActionResult> OnGetOverviewAsync(CancellationToken cancellationToken)
+    {
+        await LoadStacksAsync(cancellationToken);
+        return Partial("_NetworkOverview", this);
+    }
+
+    private async Task LoadStacksAsync(CancellationToken cancellationToken)
+    {
+        if (!CanWrite)
+            return;
+        var links = new Dictionary<string, StackNetworkLink>(StringComparer.Ordinal);
+        foreach (var container in Attached)
+        {
+            if (await networks.LinkAsync(EndpointId, container.Labels, cancellationToken) is { CanUpdate: true } link)
+                links[container.Id] = link;
+        }
+        Stacks = links;
+        foreach (var container in Others.DistinctBy(c => ContainerLabels.Stack(c.Labels)))
+        {
+            if (await networks.LinkAsync(EndpointId, container.Labels, cancellationToken) is { CanUpdate: true })
+            {
+                OthersInStacks = true;
+                break;
+            }
+        }
+    }
 
     /// <param name="aliases">Extra names, separated by spaces or commas.</param>
     /// <param name="address">A fixed IPv4 or IPv6 address, or empty.</param>
-    public async Task<IActionResult> OnPostConnectAsync(string? container, string? aliases, string? address)
+    /// <param name="updateStack">Also add the network to the compose file of the container's stack.</param>
+    public async Task<IActionResult> OnPostConnectAsync(string? container, string? aliases, string? address, bool updateStack)
     {
         var target = Others.FirstOrDefault(c => c.Id == container);
         if (Network is null || target is null)
@@ -34,25 +64,21 @@ public sealed class DetailModel(EngineConnections connections) : NetworkPageMode
             return Back();
         }
 
-        IPAddress? ip = null;
-        if (!string.IsNullOrWhiteSpace(address) && (!IPAddress.TryParse(address.Trim(), out ip) || address.Contains('/', StringComparison.Ordinal)))
+        var (options, error) = NetworkForms.Parse(aliases, address);
+        if (options is null)
         {
-            Flash.Error(TempData, $"{address.Trim()} isn't an IP address. Enter one address without a prefix, e.g. 172.30.0.10.");
+            Flash.Error(TempData, error!);
             return Back();
         }
-        var names = (aliases ?? "").Split([' ', ',', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries);
-        var options = new NetworkConnectOptions
-        {
-            Aliases = names.Length > 0 ? names : null,
-            Ipv4Address = ip?.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? ip.ToString() : null,
-            Ipv6Address = ip?.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? ip.ToString() : null,
-        };
-        await TryEngineAsync(client => client.ConnectNetworkAsync(Network.Id, target.Id, options, HttpContext.RequestAborted),
+        AuditTrail.Target(HttpContext, $"{Network.Name}: {target.DisplayName}");
+        await TryNetworkChangeAsync(
+            client => networks.ConnectAsync(Connection, client, target.Id, target.Labels, Network, options, updateStack, HttpContext.RequestAborted),
             $"Connected {target.DisplayName} to {Network.Name}.{(target.State is "running" ? "" : " It joins when it starts.")}");
         return Back();
     }
 
-    public async Task<IActionResult> OnPostDisconnectAsync(string? container, bool force)
+    /// <param name="updateStack">Also take the network out of the compose file of the container's stack.</param>
+    public async Task<IActionResult> OnPostDisconnectAsync(string? container, bool force, bool updateStack)
     {
         var target = Attached.FirstOrDefault(c => c.Id == container);
         if (Network is null || target is null)
@@ -60,7 +86,9 @@ public sealed class DetailModel(EngineConnections connections) : NetworkPageMode
             Flash.Error(TempData, "That container isn't attached any more.");
             return Back();
         }
-        await TryEngineAsync(client => client.DisconnectNetworkAsync(Network.Id, target.Id, force, HttpContext.RequestAborted),
+        AuditTrail.Target(HttpContext, $"{Network.Name}: {target.DisplayName}");
+        await TryNetworkChangeAsync(
+            client => networks.DisconnectAsync(Connection, client, target.Id, target.Labels, Network, force, updateStack, HttpContext.RequestAborted),
             $"Disconnected {target.DisplayName} from {Network.Name}.");
         return Back();
     }

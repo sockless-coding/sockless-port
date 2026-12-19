@@ -238,7 +238,7 @@
                 {
                     <div class="table-wrap">
                         <table class="table">
-                            <thead><tr><th scope="col">Network</th><th scope="col">IP address</th><th scope="col">Gateway</th><th scope="col">MAC address</th><th scope="col">Aliases</th></tr></thead>
+                            <thead><tr><th scope="col">Network</th><th scope="col">IP address</th><th scope="col">Gateway</th><th scope="col">MAC address</th><th scope="col">Aliases</th><th scope="col" class="num" sp-can="write"><span class="sr-only">Actions</span></th></tr></thead>
                             <tbody>
                                 @foreach (var (network, endpoint) in networks.OrderBy(n => n.Key, StringComparer.Ordinal))
                                 {
@@ -251,11 +251,81 @@
                                         <td class="font-mono">@(endpoint.Gateway is { Length: > 0 } gw ? gw : "—")</td>
                                         <td class="font-mono">@(endpoint.MacAddress is { Length: > 0 } mac ? mac : "—")</td>
                                         <td class="font-mono text-xs">@(endpoint.Aliases is { Count: > 0 } aliases ? string.Join(", ", aliases) : "—")</td>
+                                        <td class="num" sp-can="write">
+                                            @if (Model.NetworksFixed is null)
+                                            {
+                                                <form method="post" asp-page="/Engine/Containers/Detail" asp-page-handler="DisconnectNetwork"
+                                                      asp-route-endpointId="@Model.EndpointId" asp-route-containerId="@Model.ContainerId"
+                                                      class="flex flex-wrap items-center justify-end gap-3">
+                                                    <input type="hidden" name="network" value="@(endpoint.NetworkId is { Length: > 0 } disconnectId ? disconnectId : network)" />
+                                                    @if (Model.StackLink is { CanUpdate: true } link)
+                                                    {
+                                                        <label class="flex items-center gap-2 text-left text-secondary">
+                                                            <input type="checkbox" name="updateStack" value="true" class="accent-accent" checked />
+                                                            <span>Also in the compose file of <span class="font-mono">@link.Stack</span></span>
+                                                        </label>
+                                                    }
+                                                    <button type="submit" class="btn-soft danger" aria-label="Disconnect from @network"
+                                                            data-confirm="Disconnect @Model.DisplayName from @network? It loses its address on this network at once.@(Model.IsSelf ? " Sockless Port runs in this container, so you may lose access to it." : "")">
+                                                        Disconnect
+                                                    </button>
+                                                </form>
+                                            }
+                                        </td>
                                     </tr>
                                 }
                             </tbody>
                         </table>
                     </div>
+                }
+
+                @if (Model.NetworksFixed is { } networksFixed)
+                {
+                    <p sp-can="write" class="mt-4 text-xs text-secondary">@networksFixed</p>
+                }
+                else if (Model.OtherNetworks.Count > 0)
+                {
+                    <form sp-can="write" method="post" asp-page="/Engine/Containers/Detail" asp-page-handler="ConnectNetwork"
+                          asp-route-endpointId="@Model.EndpointId" asp-route-containerId="@Model.ContainerId"
+                          class="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
+                        <div class="field min-w-[12rem]">
+                            <label for="network-connect">Connect to a network</label>
+                            <select id="network-connect" name="network" required>
+                                @foreach (var other in Model.OtherNetworks)
+                                {
+                                    <option value="@other.Id">@other.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field min-w-[10rem] flex-1">
+                            <label for="network-aliases">Aliases</label>
+                            <input id="network-aliases" name="aliases" class="font-mono" placeholder="db primary" autocomplete="off" spellcheck="false" aria-describedby="network-hint" />
+                        </div>
+                        <div class="field min-w-[10rem]">
+                            <label for="network-address">Fixed address</label>
+                            <input id="network-address" name="address" class="font-mono" placeholder="Automatic" autocomplete="off" spellcheck="false" aria-describedby="network-hint" />
+                        </div>
+                        <button type="submit" class="btn-soft secondary mb-1"><icon name="link" class="h-4 w-4" /> Connect</button>
+                        @if (Model.StackLink is { CanUpdate: true } stackLink)
+                        {
+                            <label class="flex w-full items-center gap-2 text-secondary">
+                                <input type="checkbox" name="updateStack" value="true" class="accent-accent" checked />
+                                <span>Also add it to <span class="font-mono">@stackLink.Service</span> in the compose file of <span class="font-mono">@stackLink.Stack</span></span>
+                            </label>
+                        }
+                    </form>
+                    <p id="network-hint" class="mt-2 text-xs text-secondary" sp-can="write">
+                        Aliases are extra names the container answers to on the network, separated by spaces. A fixed address must be in
+                        a subnet the network was created with.
+                    </p>
+                }
+                @if (Model.StackLink is { } inStack)
+                {
+                    <p class="mt-2 text-xs text-secondary">
+                        @(inStack.Problem is { } stackProblem
+                            ? $"{stackProblem} A change made here lasts until the stack is next deployed."
+                            : "The compose file is saved, not deployed. A change that isn't in it lasts until the stack is next deployed.")
+                    </p>
                 }
             </section>
 

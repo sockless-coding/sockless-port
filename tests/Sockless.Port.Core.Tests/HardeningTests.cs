@@ -126,10 +126,29 @@ public sealed class HardeningTests : IDisposable
 
     // ---------------------------------------------------------------- HTTPS
 
-    private InternalCa CreateCa() =>
+    private InternalCa CreateCa(TimeProvider? time = null) =>
         new(Options.Create(new PortOptions { DataPath = _dataPath }),
             DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(_dataPath, "keys"))),
-            TimeProvider.System, NullLogger<InternalCa>.Instance);
+            time ?? TimeProvider.System, NullLogger<InternalCa>.Instance);
+
+    /// <summary>A clock that moves on a second every time it's read.</summary>
+    private sealed class TickingTime : TimeProvider
+    {
+        private int _reads;
+
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddSeconds(Interlocked.Increment(ref _reads));
+    }
+
+    [Fact]
+    public void A_certificate_issued_while_the_ca_is_made_doesnt_predate_it()
+    {
+        var ca = CreateCa(new TickingTime());
+
+        var certificate = ca.HttpsCertificate(["port.example.com"]);
+
+        using var caCertificate = X509Certificate2.CreateFromPem(ca.CaCertificatePem);
+        Assert.True(certificate.NotBefore >= caCertificate.NotBefore);
+    }
 
     [Fact]
     public void The_https_certificate_names_the_hosts_and_serves_only()
