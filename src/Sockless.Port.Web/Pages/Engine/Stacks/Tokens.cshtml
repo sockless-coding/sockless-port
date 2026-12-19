@@ -1,0 +1,89 @@
+@page "/endpoints/{endpointId:int}/stacks/{stackName}/api"
+@model Sockless.Port.Web.Pages.Engine.Stacks.TokensModel
+@{
+    ViewData["Title"] = $"{Model.StackName} API";
+    var pageUrl = (string handler) => Url.Page("/Engine/Stacks/Tokens", handler, new { endpointId = Model.EndpointId, stackName = Model.StackName });
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <partial name="_StackHeader" model="Model" />
+
+    @if (Model.NewToken is { } token)
+    {
+        <div class="callout success mb-4" role="status">
+            <icon name="key" class="h-5 w-5" />
+            <div class="min-w-0">
+                <p>Copy the token now. It can't be shown again.</p>
+                <p class="mt-2 break-all font-mono text-xs">@token</p>
+            </div>
+        </div>
+    }
+
+    <p class="mb-4 text-secondary">
+        Lets another program, such as Sockless Gate, see this stack's status and, if you allow it, update and restart it.
+        A token works for this stack only, and can't change its files or run anything else.
+    </p>
+
+    @if (Model.Tokens.Count > 0)
+    {
+        <div class="table-wrap mb-6">
+            <table class="table">
+                <caption class="sr-only">API tokens</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">May</th>
+                        <th scope="col">Created</th>
+                        <th scope="col">Last used</th>
+                        <th scope="col" class="num"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.Tokens)
+                    {
+                        <tr>
+                            <th scope="row">@item.Name</th>
+                            <td>@(item.CanOperate ? "Read, update and restart" : "Read")</td>
+                            <td class="whitespace-nowrap"><span class="font-mono text-xs">@Format.Timestamp(item.CreatedAt)</span> by @item.CreatedBy</td>
+                            <td class="whitespace-nowrap font-mono text-xs">@(item.LastUsedAt is { } used ? Format.Timestamp(used) : "Never")</td>
+                            <td class="num">
+                                <form method="post" action="@pageUrl("Remove")">
+                                    <input type="hidden" name="tokenId" value="@item.Id" />
+                                    <button type="submit" class="btn-soft danger" data-confirm="Remove the token @item.Name? The program that uses it loses access at once.">
+                                        <icon name="trash" class="h-4 w-4" /> Remove
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <form method="post" class="card space-y-4" novalidate action="@pageUrl("Create")">
+        <h3 class="section-title mb-0">New token</h3>
+        <div class="field">
+            <label asp-for="Name">What it's for</label>
+            <input asp-for="Name" maxlength="60" placeholder="Sockless Gate" autocomplete="off" />
+            <partial name="_FieldError" model='"Name"' />
+        </div>
+        <label class="flex items-start gap-2">
+            <input type="checkbox" name="MayOperate" value="true" class="mt-1 accent-accent" checked="@Model.MayOperate" />
+            <span>May update and restart the stack<span class="block text-xs text-secondary">Updating pulls every image again and recreates what changed.</span></span>
+        </label>
+        <div class="flex justify-end">
+            <button type="submit" class="btn-primary"><icon name="key" class="h-4 w-4" /> Create token</button>
+        </div>
+    </form>
+
+    <section class="card mt-6 space-y-3" aria-labelledby="api-title">
+        <h3 id="api-title" class="section-title mb-0">Using it</h3>
+        <p class="text-secondary">Send the token in the header <span class="font-mono">Authorization: Bearer …</span>. Answers are JSON. Use HTTPS when the call crosses a network you don't trust.</p>
+        <dl class="details">
+            <dt>Status</dt><dd class="break-all font-mono text-xs">GET @Model.ApiUrl</dd>
+            <dt>Update</dt><dd class="break-all font-mono text-xs">POST @Model.ApiUrl/update</dd>
+            <dt>Restart</dt><dd class="break-all font-mono text-xs">POST @Model.ApiUrl/restart</dd>
+        </dl>
+    </section>
+</div>

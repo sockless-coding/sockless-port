@@ -15,12 +15,12 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130172507_AddVolumeSnapshotsAndBackups";
+    public override string LastMigrationId => "20261219142634_AddStackTokens";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
-        modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
             {
@@ -962,6 +962,51 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("StackRepositories");
             });
 
+        modelBuilder.Entity("Sockless.Port.Stacks.StackToken", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("CanOperate")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Hash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LastUsedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("StackId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Hash")
+                    .IsUnique();
+
+                b.HasIndex("StackId", "Name")
+                    .IsUnique();
+
+                b.ToTable("StackTokens");
+            });
+
         modelBuilder.Entity("Sockless.Port.Templates.TemplateSource", b =>
             {
                 b.Property<int>("Id")
@@ -1365,6 +1410,15 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Sockless.Port.Stacks.StackDefinition", null)
                     .WithOne()
                     .HasForeignKey("Sockless.Port.Stacks.StackRepository", "StackId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Sockless.Port.Stacks.StackToken", b =>
+            {
+                b.HasOne("Sockless.Port.Stacks.StackDefinition", null)
+                    .WithMany()
+                    .HasForeignKey("StackId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

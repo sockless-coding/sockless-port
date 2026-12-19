@@ -128,6 +128,18 @@ To redeploy by itself when the branch moves, the stack can check it every 5 minu
 
 To use another git binary, set `Port__Git`.
 
+#### API for one stack
+
+Another program can see a stack's status and update or restart it. On a managed stack's **API** tab, create a token and choose whether it may do more than read. It's shown once, and works for that stack only.
+
+```sh
+curl -H "Authorization: Bearer spt_…" https://port.example.com/api/stack                  # services, images, last job
+curl -H "Authorization: Bearer spt_…" -X POST https://port.example.com/api/stack/update   # pull images, recreate what changed
+curl -H "Authorization: Bearer spt_…" -X POST https://port.example.com/api/stack/restart
+```
+
+[Sockless Gate](https://github.com/sockless-coding/sockless-gate) uses this to update the containers it runs in.
+
 ### Templates
 
 **Templates** in the sidebar (operators) lists ready-made apps. Choosing one asks for its settings, ports and storage, shows the files it makes and points out settings that reach into the host (privileged mode, the engine's socket, the host's network). Saving creates an ordinary stack that isn't deployed yet: it opens in the stack's review, where you check the files and deploy.

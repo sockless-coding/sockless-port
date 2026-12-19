@@ -81,6 +81,36 @@ public sealed partial class LiveStackTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Another_program_sees_updates_and_restarts_the_stack_through_the_API()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await PostAsync("/endpoints/1/stacks/create", "/endpoints/1/stacks/create", new() { ["Input.Name"] = _name, ["Input.Compose"] = Compose("hello"), ["deploy"] = "true" });
+        await JobEndAsync();
+        var stack = await _factory.Services.GetRequiredService<StackStore>().GetAsync(1, _name, ct);
+        var token = await _factory.Services.GetRequiredService<StackTokens>().CreateAsync(stack!.Id, "program", canOperate: true, "admin", ct);
+
+        using var program = _factory.CreateBrowser();
+        program.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        async Task<System.Text.Json.JsonElement> StatusAsync() => System.Text.Json.JsonDocument.Parse(await program.GetStringAsync("/api/stack", ct)).RootElement;
+
+        var status = await StatusAsync();
+        Assert.Equal("running", status.GetProperty("state").GetString());
+        var service = Assert.Single(status.GetProperty("services").EnumerateArray());
+        Assert.Equal(("app", Image, 1, 1), (service.GetProperty("name").GetString(), service.GetProperty("image").GetString(),
+            service.GetProperty("running").GetInt32(), service.GetProperty("containers").GetInt32()));
+
+        foreach (var operation in (string[])["restart", "update"])
+        {
+            using var started = await program.PostAsync($"/api/stack/{operation}", null, ct);
+            Assert.True(started.StatusCode == HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync(ct));
+            await JobEndAsync();
+            var job = (await StatusAsync()).GetProperty("lastJob");
+            Assert.Equal((operation, "succeeded"), (job.GetProperty("operation").GetString(), job.GetProperty("status").GetString()));
+        }
+        Assert.Equal("hello", await GreetingAsync());
+    }
+
+    [Fact]
     public async Task A_stack_is_deployed_reviewed_redeployed_and_removed_through_the_pages()
     {
         var ct = TestContext.Current.CancellationToken;

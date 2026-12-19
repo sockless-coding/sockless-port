@@ -26,6 +26,8 @@ public sealed class PortDbContext(DbContextOptions<PortDbContext> options) : Ide
 
     public DbSet<StackRepository> StackRepositories => Set<StackRepository>();
 
+    public DbSet<StackToken> StackTokens => Set<StackToken>();
+
     public DbSet<EndpointGrant> EndpointGrants => Set<EndpointGrant>();
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -229,6 +231,20 @@ public sealed class PortDbContext(DbContextOptions<PortDbContext> options) : Ide
             repository.Property(r => r.CheckedAt).HasConversion(SortableUtc);
             repository.Property(r => r.LastError).HasMaxLength(2000);
             repository.Ignore(r => r.HasWebhook);
+        });
+
+        builder.Entity<StackToken>(token =>
+        {
+            token.ToTable("StackTokens");
+            token.HasOne<StackDefinition>().WithMany().HasForeignKey(t => t.StackId).OnDelete(DeleteBehavior.Cascade);
+            token.Property(t => t.Name).HasMaxLength(StackToken.MaxName);
+            token.HasIndex(t => new { t.StackId, t.Name }).IsUnique();
+            token.Property(t => t.Hash).HasMaxLength(64);
+            // Calls find their stack by it.
+            token.HasIndex(t => t.Hash).IsUnique();
+            token.Property(t => t.CreatedBy).HasMaxLength(256);
+            token.Property(t => t.CreatedAt).HasConversion(SortableUtc);
+            token.Property(t => t.LastUsedAt).HasConversion(SortableUtc);
         });
 
         builder.Entity<NotificationChannel>(channel =>

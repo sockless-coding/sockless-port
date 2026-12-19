@@ -552,6 +552,18 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Tests:** pinning (short, quoted, long syntax, `../`, variables left alone, the containers' paths first), the file changes (comments kept, every form of top-level `volumes:`, flow sequences quoted), what can't be changed and why, names, grouping folders by path, system paths, and adopting a file from disk; the page offline, refused and audited, and the viewer's 403. Against a real engine (`BindConversionIntegrationTests`): two services sharing a host folder (one read-only) end up on one volume with the files and their owners, the file keeping its comment; taken names and system folders are refused before anything changes. Not run yet on Docker or Podman.
 - **Not built:** standalone containers (make a stack of them first), swarm stacks, files bind-mounted on their own (only folders), choosing an existing volume, removing the host folders afterwards, and `configs:`/`secrets:`/`env_file:` with relative paths in an adopted file (Compose still reads those from Sockless Port's folder).
 
+### Phase 26: An API for one stack
+
+- Lets another program (Sockless Gate first) see a stack's status, update it and restart it, without Docker access of its own.
+
+**Status: built; not run against real engines yet.** Notes:
+- **Tokens** (`Stacks/StackTokens`, table `StackTokens`, cascading with the stack): `spt_` and 64 hex digits, stored as a SHA-256 hash, at most 10 per stack, each reading only or also operating. The last use is kept to the minute.
+- **Page** (`/endpoints/{id}/stacks/{name}/api`, operators; the *API* tab of managed stacks): makes, lists and removes tokens. A new one is shown once, on the answer to the post (`no-store`).
+- **API** (`Infrastructure/StackApi`): `GET /api/stack`, `POST /api/stack/update` and `/restart`. The token decides the stack. Answers are JSON, also errors: 401, 403 (may only read), 409 (busy, offline, Sockless Port's own stack) and 202 with the job. Work runs as ordinary `StackJobs`.
+- **Audited** as `Stacks: update` by "token {name}" when it starts (its outcome is on the stack's page), and `Stacks: API` for a wrong token. Limited to 60 calls a minute per address.
+- **Tests:** tokens shown once, working for their own stack until removed; calls without a valid token; reading tokens refused; names; viewers.
+- **Not built:** the status of swarm stacks, other actions, tokens for a user or a whole endpoint, an expiry date, and moving tokens along with a stack.
+
 ## Risks and notes
 
 - **Socket access is root on the host.** This is documented clearly. The server and agent run as non-root users in the docker group; a read-only socket mode (via a proxy) is an option for viewer-only setups.
