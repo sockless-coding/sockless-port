@@ -119,6 +119,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<DockerCli>();
         services.AddSingleton<Swarm.SwarmServices>();
         services.AddSingleton<StackStore>();
+        services.AddSingleton<StackTokens>();
         services.AddSingleton<StackValidator>();
         services.AddSingleton<GitCli>();
         services.AddSingleton<StackGit>();

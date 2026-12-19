@@ -13,13 +13,14 @@ public sealed class DetailModel(EngineConnections connections, StackStore store,
     StackGit git, GitStackTriggers triggers, ImageScans scans)
     : StackPageModel(connections, store, jobs)
 {
-    /// <summary>The stack's tabs: route suffix → (page, label). The editor and repository exist only for managed stacks.</summary>
+    /// <summary>The stack's tabs: route suffix → (page, label). The editor, repository and API exist only for managed stacks.</summary>
     public static readonly IReadOnlyList<(string Tab, string Page, string Label)> Tabs =
     [
         ("", "/Engine/Stacks/Detail", "Overview"),
         ("editor", "/Engine/Stacks/Editor", "Editor"),
         ("repository", "/Engine/Stacks/Repository", "Repository"),
         ("backups", "/Engine/Stacks/Backups", "Snapshots and backups"),
+        ("api", "/Engine/Stacks/Tokens", "API"),
     ];
 
     /// <summary>The most commits listed between the deployed and the fetched one.</summary>
