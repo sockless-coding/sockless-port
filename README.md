@@ -160,6 +160,10 @@ Services created or changed here are pinned to the digest their tag points at, a
 
 To see a node's own containers, logs and terminals, enrol the agent on that node as an endpoint (the Docker Swarm install command runs one on every node). Node pages link to the endpoint that reaches them.
 
+### Container networks
+
+A container's page connects it to networks and disconnects it, with aliases or a fixed address; so does a network's page. If the container belongs to a Compose stack managed here, **Also in the compose file** makes the same change in the stack's file, so the next deploy keeps it. The file is saved, not deployed. Stacks from a git repository are changed in the repository.
+
 ### File browsers
 
 A container's **Files** tab shows its files as the container sees them, volumes and bind mounts included. Listing and editing run `find` and `stat` inside the running container (as root, so nothing is hidden by permissions), without a helper. Text files open in the same editor as for volumes and are saved through the engine's archive API, keeping owner, permissions and line endings. Each path says where it lives: in a volume, in a bind mount, or in the container's writable layer, where changes are lost when the container is recreated. Read-only mounts and read-only root filesystems can be read but not saved. *Download a path* fetches any file or folder as a tar archive. It works on stopped containers and on images without `find` and `stat` (distroless, scratch), which can't be listed. The tab also lists the container's mounts, with links to each volume's own file browser.

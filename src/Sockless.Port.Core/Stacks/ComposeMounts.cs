@@ -13,6 +13,9 @@ public sealed record PinnedBind(string Service, string Target, string Written, s
 /// <summary>A bind mount of a service that becomes a volume of the stack.</summary>
 public sealed record BindToVolume(string Service, string Target, string Volume);
 
+/// <summary>Text to put in place of a part of the compose file.</summary>
+internal sealed record Edit(int Start, int End, string Text);
+
 /// <summary>The compose file can't be changed as asked, without writing it anew.</summary>
 public sealed class ComposeEditException(string message) : Exception(message);
 
@@ -197,45 +200,45 @@ public static partial class ComposeMounts
         var declared = DeclaredVolumes(compose);
         if (names.FirstOrDefault(declared.Contains) is { } taken)
             throw new ComposeEditException($"The compose file declares a volume {taken} already. Choose another name.");
-        edits.Add(Declare(compose, root, names));
+        edits.Add(Declare(compose, root, "volumes", [.. names.Select(n => $"{StackAdopter.Key(n)}: {{}}")]));
         return Apply(compose, edits);
     }
 
-    /// <summary>Adds <paramref name="names"/> to the top-level <c>volumes:</c>, making it when there's none.</summary>
-    private static Edit Declare(string compose, YamlMappingNode root, IReadOnlyList<string> names)
+    /// <summary>Adds <paramref name="entries"/> (<c>data: {}</c>) to a top-level mapping (<c>volumes:</c>, <c>networks:</c>), making it when there's none.</summary>
+    internal static Edit Declare(string compose, YamlMappingNode root, string section, IReadOnlyList<string> entries)
     {
-        var key = root.Children.Keys.OfType<YamlScalarNode>().FirstOrDefault(k => k.Value == "volumes");
+        var key = root.Children.Keys.OfType<YamlScalarNode>().FirstOrDefault(k => k.Value == section);
         if (key is null)
         {
             var lead = compose.Length == 0 || compose.EndsWith('\n') ? "" : "\n";
-            return new Edit(compose.Length, compose.Length, $"{lead}volumes:\n{string.Concat(names.Select(n => $"  {StackAdopter.Key(n)}: {{}}\n"))}");
+            return new Edit(compose.Length, compose.Length, $"{lead}{section}:\n{string.Concat(entries.Select(e => $"  {e}\n"))}");
         }
         switch (root.Children[key])
         {
             case YamlMappingNode { Style: YamlDotNet.Core.Events.MappingStyle.Flow } flow:
             {
-                if (ClosingBrace(compose, (int)key.End.Index) is not { } close)
-                    throw new ComposeEditException("The top-level volumes: of the compose file is written in a way Sockless Port can't add to. Add the volumes by hand.");
-                var items = string.Join(", ", names.Select(n => $"{StackAdopter.Key(n)}: {{}}"));
+                if (ClosingBracket(compose, (int)key.End.Index) is not { } close)
+                    throw new ComposeEditException($"The top-level {section}: of the compose file is written in a way Sockless Port can't add to. Add the {section} by hand.");
+                var items = string.Join(", ", entries);
                 return new Edit(close, close, flow.Children.Count == 0 ? items : $", {items}");
             }
             case YamlMappingNode block when block.Children.Count > 0:
             {
                 var first = (int)block.Children.Keys.First().Start.Index;
                 var indent = first - (compose.LastIndexOf('\n', Math.Max(0, first - 1)) + 1);
-                return InsertAfterLine(compose, key, new string(' ', Math.Max(1, indent)), names);
+                return InsertAfterLine(compose, key, new string(' ', Math.Max(1, indent)), entries);
             }
             case YamlScalarNode { Value: null or "" }:
-                return InsertAfterLine(compose, key, "  ", names);
+                return InsertAfterLine(compose, key, "  ", entries);
             default:
-                throw new ComposeEditException("The top-level volumes: of the compose file isn't a mapping. Fix it, then try again.");
+                throw new ComposeEditException($"The top-level {section}: of the compose file isn't a mapping. Fix it, then try again.");
         }
     }
 
-    /// <summary>The <c>}</c> closing the first <c>{</c> after <paramref name="from"/>, skipping quoted text; null when there's none.</summary>
-    private static int? ClosingBrace(string text, int from)
+    /// <summary>The <c>}</c> or <c>]</c> closing the first <c>{</c> or <c>[</c> after <paramref name="from"/>, skipping quoted text; null when there's none.</summary>
+    internal static int? ClosingBracket(string text, int from)
     {
-        var open = text.IndexOf('{', from);
+        var open = text.IndexOfAny(['{', '['], from);
         if (open < 0)
             return null;
         var depth = 0;
@@ -251,19 +254,19 @@ public static partial class ComposeMounts
                             i++;
                     }
                     break;
-                case '{':
+                case '{' or '[':
                     depth++;
                     break;
-                case '}' when --depth == 0:
+                case '}' or ']' when --depth == 0:
                     return i;
             }
         }
         return null;
     }
 
-    private static Edit InsertAfterLine(string compose, YamlNode key, string indent, IReadOnlyList<string> names)
+    private static Edit InsertAfterLine(string compose, YamlNode key, string indent, IReadOnlyList<string> entries)
     {
-        var lines = string.Concat(names.Select(n => $"{indent}{StackAdopter.Key(n)}: {{}}\n"));
+        var lines = string.Concat(entries.Select(e => $"{indent}{e}\n"));
         var end = compose.IndexOf('\n', (int)key.End.Index);
         return end < 0 ? new Edit(compose.Length, compose.Length, "\n" + lines) : new Edit(end + 1, end + 1, lines);
     }
@@ -304,14 +307,12 @@ public static partial class ComposeMounts
             ? value
             : StackAdopter.Quote(value);
 
-    private static YamlNode? Child(YamlMappingNode mapping, string key) =>
+    internal static YamlNode? Child(YamlMappingNode mapping, string key) =>
         mapping.Children.TryGetValue(new YamlScalarNode(key), out var value) ? value : null;
-
-    private sealed record Edit(int Start, int End, string Text);
 
     private static Edit Replace(YamlNode node, string text) => new((int)node.Start.Index, (int)node.End.Index, text);
 
-    private static string Apply(string text, IEnumerable<Edit> edits)
+    internal static string Apply(string text, IEnumerable<Edit> edits)
     {
         var builder = new StringBuilder(text);
         var last = int.MaxValue;

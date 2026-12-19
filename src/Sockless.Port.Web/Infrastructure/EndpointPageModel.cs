@@ -5,6 +5,7 @@ using Sockless.Port.Access;
 using Sockless.Port.Docker;
 using Sockless.Port.Engines;
 using Sockless.Port.Images;
+using Sockless.Port.Stacks;
 
 namespace Sockless.Port.Web.Infrastructure;
 
@@ -99,6 +100,24 @@ public abstract class EndpointPageModel(EngineConnections connections) : PageMod
 
     /// <summary>Loads what every handler of the page needs. Return a result to stop (e.g. 404).</summary>
     protected virtual Task<IActionResult?> LoadAsync(CancellationToken cancellationToken) => Task.FromResult<IActionResult?>(null);
+
+    /// <summary>
+    /// Runs a container's network change for a form post: <paramref name="done"/> says what was done, with what
+    /// happened to its stack's compose file. Failures, and a file that can't follow, become a flash message.
+    /// </summary>
+    protected async Task TryNetworkChangeAsync(Func<DockerClient, Task<NetworkChange>> change, string done)
+    {
+        NetworkChange? result = null;
+        try
+        {
+            if (await TryEngineAsync(async client => result = await change(client)) && result is not null)
+                NetworkForms.Report(TempData, done, result);
+        }
+        catch (ComposeEditException ex)
+        {
+            Flash.Error(TempData, $"Nothing was changed. {ex.Message} To change only the container, leave its stack's compose file out.");
+        }
+    }
 
     /// <summary>Runs an engine call for a form post, turning failures into a flash message.</summary>
     protected async Task<bool> TryEngineAsync(Func<DockerClient, Task> action, string? success = null)

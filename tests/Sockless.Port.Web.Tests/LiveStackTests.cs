@@ -23,6 +23,9 @@ public sealed partial class LiveStackTests : IAsyncLifetime
 
     private DockerClient Client => _factory.LocalEndpoint.Client!;
 
+    /// <summary>A network the stack didn't make.</summary>
+    private string Outside => $"{_name}-outside";
+
     private static string Compose(string greeting) =>
         $"services:\n  app:\n    image: {Image}\n    command: [\"sleep\", \"600\"]\n    network_mode: bridge\n    environment:\n      GREETING: \"{greeting}\"\n";
 
@@ -47,6 +50,14 @@ public sealed partial class LiveStackTests : IAsyncLifetime
         }
         catch (Exception ex) when (ex is ComposeUnavailableException or IOException or NullReferenceException)
         {
+        }
+        try
+        {
+            await Client.RemoveNetworkAsync(Outside);
+        }
+        catch (Exception ex) when (ex is DockerApiException or NullReferenceException)
+        {
+            // Only the network test makes it.
         }
         _factory.Dispose();
     }
@@ -96,8 +107,9 @@ public sealed partial class LiveStackTests : IAsyncLifetime
         var status = await StatusAsync();
         Assert.Equal("running", status.GetProperty("state").GetString());
         var service = Assert.Single(status.GetProperty("services").EnumerateArray());
-        Assert.Equal(("app", Image, 1, 1), (service.GetProperty("name").GetString(), service.GetProperty("image").GetString(),
-            service.GetProperty("running").GetInt32(), service.GetProperty("containers").GetInt32()));
+        Assert.Equal(("app", 1, 1), (service.GetProperty("name").GetString(), service.GetProperty("running").GetInt32(), service.GetProperty("containers").GetInt32()));
+        // As the engine names it: Podman says docker.io/library/busybox:1.37.
+        Assert.Contains(service.GetProperty("image").GetString(), (string[])[Image, $"docker.io/library/{Image}"]);
 
         foreach (var operation in (string[])["restart", "update"])
         {
@@ -108,6 +120,79 @@ public sealed partial class LiveStackTests : IAsyncLifetime
             Assert.Equal((operation, "succeeded"), (job.GetProperty("operation").GetString(), job.GetProperty("status").GetString()));
         }
         Assert.Equal("hello", await GreetingAsync());
+    }
+
+    private async Task<(string Id, IReadOnlyDictionary<string, Sockless.Port.Docker.Models.EndpointSettings> Networks)> NetworksAsync()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var only = Assert.Single(await Client.ListContainersAsync(
+            new Dictionary<string, string[]> { ["label"] = [$"com.docker.compose.project={_name}"] }, all: true, ct));
+        return (only.Id, (await Client.InspectContainerAsync(only.Id, ct)).Container.NetworkSettings!.Networks!);
+    }
+
+    [Fact]
+    public async Task Network_changes_of_a_container_reach_its_stacks_file_and_last_through_a_deploy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var files = _factory.Services.GetRequiredService<StackStore>().Files;
+        async Task<string> FollowAsync(HttpResponseMessage response)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            return WebUtility.HtmlDecode(await _browser.GetStringAsync(response.Headers.Location!.OriginalString, ct));
+        }
+        async Task DeployAsync()
+        {
+            Assert.Equal(HttpStatusCode.Redirect, (await PostAsync($"/endpoints/1/stacks/{_name}", $"/endpoints/1/stacks/{_name}?handler=Run", new() { ["operation"] = "deploy" })).StatusCode);
+            await JobEndAsync();
+        }
+
+        var outside = (await Client.CreateNetworkAsync(new Sockless.Port.Docker.Models.NetworkCreateRequest { Name = Outside, Driver = "bridge" }, ct)).Id;
+        await PostAsync("/endpoints/1/stacks/create", "/endpoints/1/stacks/create", new()
+        {
+            ["Input.Name"] = _name,
+            ["Input.Compose"] = $"services:\n  app:\n    image: {Image} # kept\n    command: [\"sleep\", \"600\"]\n    stop_grace_period: 1s\n",
+            ["deploy"] = "true",
+        });
+        await JobEndAsync();
+
+        // From the container's page: connected at once, and in the file.
+        var (container, before) = await NetworksAsync();
+        Assert.Equal([$"{_name}_default"], before.Keys);
+        var page = $"/endpoints/1/containers/{container}";
+        var html = await _browser.GetStringAsync(page, ct);
+        Assert.Contains("Connect to a network", html);
+        Assert.Contains("name=\"updateStack\"", html);
+        var connected = await FollowAsync(await PostAsync(page, $"{page}?handler=ConnectNetwork",
+            new() { ["network"] = outside, ["aliases"] = "greeter", ["updateStack"] = "true" }));
+        Assert.Contains($"Connected {_name}-app-1 to {Outside}. Changed app in the compose file of {_name} too.", connected);
+        var live = await NetworksAsync();
+        Assert.Equal(container, live.Id);
+        Assert.Contains("greeter", live.Networks[Outside].Aliases!);
+        Assert.Contains("app", live.Networks[Outside].Aliases!);
+
+        // The deployed file gives the same networks.
+        await DeployAsync();
+        var deployed = (await NetworksAsync()).Networks;
+        Assert.Equal([Outside, $"{_name}_default"], deployed.Keys.Order(StringComparer.Ordinal));
+        Assert.Contains("greeter", deployed[Outside].Aliases!);
+
+        // From the network's page: the default network goes, also after a deploy.
+        container = (await NetworksAsync()).Id;
+        var network = $"/endpoints/1/networks/{_name}_default";
+        var disconnected = await FollowAsync(await PostAsync(network, $"{network}?handler=Disconnect", new() { ["container"] = container, ["updateStack"] = "true" }));
+        Assert.Contains($"Disconnected {_name}-app-1 from {_name}_default. Changed app in the compose file", disconnected);
+        await DeployAsync();
+        Assert.Equal([Outside], (await NetworksAsync()).Networks.Keys);
+        var file = (await files.ReadAsync(1, _name, ct))!.Compose;
+        Assert.Contains("# kept", file);
+        Assert.DoesNotContain("default", file);
+
+        // Without the option the file stays, and the page says what happens to the change.
+        container = (await NetworksAsync()).Id;
+        page = $"/endpoints/1/containers/{container}";
+        Assert.Contains($"Disconnected {_name}-app-1 from {Outside}.", await FollowAsync(await PostAsync(page, $"{page}?handler=DisconnectNetwork", new() { ["network"] = outside })));
+        Assert.Equal(file, (await files.ReadAsync(1, _name, ct))!.Compose);
+        Assert.Empty((await NetworksAsync()).Networks);
     }
 
     [Fact]

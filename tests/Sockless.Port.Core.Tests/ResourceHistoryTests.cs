@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,14 +17,13 @@ public sealed class ResourceHistoryTests : IAsyncLifetime
     private const int Endpoint = 1;
     private static readonly DateTimeOffset Now = new(2026, 11, 23, 12, 30, 0, TimeSpan.Zero);
 
-    // One open in-memory connection shared by every scope, so the database outlives each DbContext.
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    // A file, as in production: the recorder writes while tests read, and one SqliteConnection can't be used by both at once.
+    private readonly string _database = Path.Combine(Path.GetTempPath(), $"sockless-port-history-{Guid.NewGuid():n}.db");
     private ServiceProvider _services = null!;
 
     public async ValueTask InitializeAsync()
     {
-        await _connection.OpenAsync(TestContext.Current.CancellationToken);
-        _services = new ServiceCollection().AddDbContext<PortDbContext>(o => o.UseSqlite(_connection)).BuildServiceProvider();
+        _services = new ServiceCollection().AddDbContext<PortDbContext>(o => o.UseSqlite($"Data Source={_database};Pooling=False")).BuildServiceProvider();
         await using var scope = _services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortDbContext>();
         await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
@@ -36,7 +34,15 @@ public sealed class ResourceHistoryTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         await _services.DisposeAsync();
-        await _connection.DisposeAsync();
+        try
+        {
+            foreach (var file in new[] { _database, $"{_database}-wal", $"{_database}-shm" })
+                File.Delete(file);
+        }
+        catch (IOException)
+        {
+            // A recorder that's still ending may hold it: it's in the temp folder.
+        }
     }
 
     private (ResourceHistory History, PortSettings Settings, ResourceMonitor Monitor) Create(TimeProvider time, EngineConnections? connections = null)

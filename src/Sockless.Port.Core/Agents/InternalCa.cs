@@ -130,7 +130,7 @@ public sealed partial class InternalCa(IOptions<PortOptions> options, IDataProte
             issued.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(ca, includeKeyIdentifier: true, includeIssuerAndSerial: false));
             var now = time.GetUtcNow();
             var notAfter = Min(now + AgentLifetime, new DateTimeOffset(ca.NotAfter.ToUniversalTime()));
-            using var certificate = issued.Create(ca, now.AddMinutes(-5), notAfter, NewSerial());
+            using var certificate = issued.Create(ca, NotBefore(ca, now), notAfter, NewSerial());
             LogIssued(logger, endpointId, host);
             return new IssuedCertificate(certificate.ExportCertificatePem(), DockerTransport.Thumbprint(certificate), notAfter);
         }
@@ -184,7 +184,7 @@ public sealed partial class InternalCa(IOptions<PortOptions> options, IDataProte
             request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
             request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(ca, includeKeyIdentifier: true, includeIssuerAndSerial: false));
             var expires = Min(now + HttpsLifetime, new DateTimeOffset(ca.NotAfter.ToUniversalTime()));
-            using var certificate = request.Create(ca, now.AddMinutes(-5), expires, NewSerial());
+            using var certificate = request.Create(ca, NotBefore(ca, now), expires, NewSerial());
             var certificatePem = certificate.ExportCertificatePem();
             var keyPem = key.ExportPkcs8PrivateKeyPem();
 
@@ -264,7 +264,7 @@ public sealed partial class InternalCa(IOptions<PortOptions> options, IDataProte
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([ClientAuth], critical: false));
         request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(ca, includeKeyIdentifier: true, includeIssuerAndSerial: false));
         var expires = Min(now + ClientLifetime, new DateTimeOffset(ca.NotAfter.ToUniversalTime()));
-        using var certificate = request.Create(ca, now.AddMinutes(-5), expires, NewSerial());
+        using var certificate = request.Create(ca, NotBefore(ca, now), expires, NewSerial());
         var certificatePem = certificate.ExportCertificatePem();
         var keyPem = key.ExportPkcs8PrivateKeyPem();
 
@@ -298,6 +298,17 @@ public sealed partial class InternalCa(IOptions<PortOptions> options, IDataProte
         if (serial[0] == 0)
             serial[0] = 1;
         return serial;
+    }
+
+    /// <summary>
+    /// A few minutes back, for clocks that run behind, but never before the CA's own start: a certificate
+    /// can't predate its issuer, which may have been created a moment after <paramref name="now"/> was read.
+    /// </summary>
+    private static DateTimeOffset NotBefore(X509Certificate2 ca, DateTimeOffset now)
+    {
+        var earliest = new DateTimeOffset(ca.NotBefore.ToUniversalTime());
+        var start = now.AddMinutes(-5);
+        return start < earliest ? earliest : start;
     }
 
     private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;

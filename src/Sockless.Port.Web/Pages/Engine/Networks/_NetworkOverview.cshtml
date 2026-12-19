@@ -7,8 +7,7 @@
     @if (network is not null)
     {
         var created = Format.EngineTime(network.Created);
-        // host and none take no endpoints, and a swarm overlay takes standalone containers only when attachable.
-        var connectable = network.Driver is not ("host" or "null") && (network.Scope != "swarm" || network.Attachable);
+        var connectable = NetworkForms.CanConnect(network);
         string Yes(bool value) => value ? "Yes" : "No";
 
         <div class="grid grid-cols-1 gap-6">
@@ -60,8 +59,16 @@
                                         <td class="font-mono text-xs">@(endpoint?.MacAddress is { Length: > 0 } mac ? mac : "—")</td>
                                         <td class="num">
                                             <form sp-can="write" method="post" asp-page="/Engine/Networks/Detail" asp-page-handler="Disconnect"
-                                                  asp-route-endpointId="@Model.EndpointId" asp-route-networkId="@Model.NetworkId">
+                                                  asp-route-endpointId="@Model.EndpointId" asp-route-networkId="@Model.NetworkId"
+                                                  class="flex flex-wrap items-center justify-end gap-3">
                                                 <input type="hidden" name="container" value="@container.Id" />
+                                                @if (Model.Stacks.GetValueOrDefault(container.Id) is { } link)
+                                                {
+                                                    <label class="flex items-center gap-2 text-left text-secondary">
+                                                        <input type="checkbox" name="updateStack" value="true" class="accent-accent" checked />
+                                                        <span>Also in the compose file of <span class="font-mono">@link.Stack</span></span>
+                                                    </label>
+                                                }
                                                 <button type="submit" class="btn-soft danger" aria-label="Disconnect @container.DisplayName"
                                                         data-confirm="Disconnect @container.DisplayName from @network.Name? It loses its address on this network at once.">
                                                     Disconnect
@@ -98,6 +105,13 @@
                             <input id="connect-address" name="address" class="font-mono" placeholder="Automatic" autocomplete="off" spellcheck="false" />
                         </div>
                         <button type="submit" class="btn-soft secondary mb-1"><icon name="link" class="h-4 w-4" /> Connect</button>
+                        @if (Model.OthersInStacks)
+                        {
+                            <label class="flex w-full items-center gap-2 text-secondary">
+                                <input type="checkbox" name="updateStack" value="true" class="accent-accent" checked />
+                                If the container is in a stack, also add the network to the stack's compose file
+                            </label>
+                        }
                     </form>
                     <p id="connect-hint" class="mt-2 text-xs text-secondary">
                         Aliases are extra names the container answers to on this network, separated by spaces. A fixed address must be in
