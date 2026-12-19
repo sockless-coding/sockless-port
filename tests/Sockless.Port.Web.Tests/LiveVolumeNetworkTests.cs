@@ -110,7 +110,9 @@ public sealed partial class LiveVolumeNetworkTests : IAsyncLifetime
         var writer = await RunAsync("mkdir -p /data/conf && echo hello-volume > /data/conf/app.ini && echo 'port: 1' > /data/conf/app.yml && sleep 300", _name);
         var list = await _browser.GetStringAsync($"/endpoints/1/volumes?q={_name}&usage=used", ct);
         Assert.Contains($">{_name}</a>", list);
-        await Task.Delay(500, ct);
+        // On a busy engine the command can take a while to get there.
+        for (var i = 0; i < 60 && (await Client.RunExecAsync(writer, ["cat", "/data/conf/app.yml"], cancellationToken: ct)).Stdout.Length == 0; i++)
+            await Task.Delay(500, ct);
 
         var detailUrl = $"/endpoints/1/volumes/{_name}";
         Assert.Contains($"{_name}-0", await _browser.GetStringAsync(detailUrl, ct));

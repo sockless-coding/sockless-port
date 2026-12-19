@@ -126,8 +126,9 @@ jobs:
               ;;
           esac
 
+      # One test project at a time: they share the engine, and the prune test removes what others are using.
       - name: Integration tests
-        run: dotnet test -c Release -- --filter-trait "Category=Integration"
+        run: dotnet test -c Release --max-parallel-test-modules 1 -- --filter-trait "Category=Integration"
 
       - name: Engine log
         if: failure() && startsWith(matrix.engine, 'podman')

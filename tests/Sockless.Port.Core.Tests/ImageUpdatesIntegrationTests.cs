@@ -80,7 +80,7 @@ public sealed class ImageUpdatesIntegrationTests : IAsyncLifetime
         }
 
         Assert.Equal(1, summary.Checked);
-        Assert.Equal(0, summary.Unknown);
+        Assert.True(summary.Unknown == 0, $"{_updates.ForContainer(1, byId)}");
         Assert.True(_updates.ForContainer(1, byId) is UpToDate or UpdateAvailable);
         Assert.Same(_updates.ForContainer(1, byId), _updates.ForContainer(1, listed));
         Assert.True(await _updates.CheckContainerAsync(_connection, _client, id, ct) is UpToDate or UpdateAvailable);

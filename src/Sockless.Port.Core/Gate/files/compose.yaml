@@ -11,6 +11,8 @@ services:
   # because a file can't be copied into the read-only volume they have to appear in.
   prepare:
     image: traefik:v3.8.3
+    # Compose pulls it for traefik. Pulling it for both at the same time can fail.
+    pull_policy: never
     entrypoint:
       - sh
       - -c

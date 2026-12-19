@@ -27,7 +27,8 @@ docker build -f docker/Dockerfile.agent -t sockless-port-agent .
 
 # Integration tests against a real engine (skipped unless the variables are set):
 SOCKLESS_PORT_TEST_ENGINE=unix:///var/run/docker.sock SOCKLESS_PORT_TEST_EXPECT=docker \
-  dotnet test -- --filter-trait "Category=Integration"
+  dotnet test --max-parallel-test-modules 1 -- --filter-trait "Category=Integration"
+# One test project at a time, as above: they share the engine, and the prune test removes what others are using.
 # Add SOCKLESS_PORT_TEST_AGENT_IMAGE=<an agent image on that engine> for the agent update test,
 # and SOCKLESS_PORT_TEST_TARGET_ENGINE=<a second engine> for the move's volume copy test.
 ```

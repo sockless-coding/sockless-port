@@ -74,6 +74,9 @@ public sealed class GateSetupTests
         Assert.Equal(2, ((YamlSequenceNode)At(yaml, "services", "traefik", "ports")).Children.Count);
         Assert.Equal("8443", StackEnv.Parse(files.Env)["HTTPS_PORT"]);
         Assert.DoesNotContain("#{", files.Compose, StringComparison.Ordinal);
+        // The same image isn't pulled twice at once, which can fail.
+        Assert.Equal(At(yaml, "services", "traefik", "image"), At(yaml, "services", "prepare", "image"));
+        Assert.Equal("never", At(yaml, "services", "prepare", "pull_policy").ToString());
     }
 
     [Fact]
