@@ -1,0 +1,9 @@
+# Skips firewall rules for one request, as listed by Sockless Gate in the X-Gate-Rules-Off header: rule|path,rule|path.
+# An empty path means the whole site. Traefik sets or removes this header before every inspection (see
+# traefik/dynamic/middlewares.yml), so visitors can't send it themselves. Anything malformed skips nothing.
+name: sockless-gate/exceptions
+pre_eval:
+  - filter: IsInBand == true && req.Header.Get("X-Gate-Rules-Off") != ""
+    apply:
+      - |
+        map(filter(split(req.Header.Get("X-Gate-Rules-Off"), ","), {let path = split(#, "|")[1]; path == "" or req.URL.Path == path or req.URL.Path startsWith path + "/"}), {let rule = split(#, "|")[0]; rule matches "^[0-9]+$" ? RemoveInBandRuleByID(int(rule)) : RemoveInBandRuleByName(rule)})

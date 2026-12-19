@@ -1,0 +1,6 @@
+name: sockless-gate/strict-nextcloud
+default_remediation: ban
+inband_rules:
+  - sockless-gate/limits
+  - sockless-gate/strict-setup
+  - crowdsecurity/crs-4.31

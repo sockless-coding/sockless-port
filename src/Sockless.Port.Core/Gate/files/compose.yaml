@@ -1,0 +1,177 @@
+# Sockless Gate: Traefik, CrowdSec and the page that controls them. Made by Sockless Port.
+# https://github.com/sockless-coding/sockless-gate
+#
+# The files Traefik and CrowdSec need are under "configs" below, so nothing has to be on the host. In them, $$ stands for
+# one $. The passwords and keys are in .env.
+#
+# Compose doesn't replace a container when only the content of a config changes. After editing one, or a key in .env,
+# take the stack down (keeping its volumes) and deploy it again.
+services:
+  # Prepares the volumes once: gate must be able to write to them. The links lead to the configs in Traefik's container,
+  # because a file can't be copied into the read-only volume they have to appear in.
+  prepare:
+    image: traefik:v3.8.3
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mkdir -p /certificates/static
+        && ln -sf /gate/static/gate.yml /certificates/static/gate.yml
+        && ln -sf /gate/static/middlewares.yml /certificates/static/middlewares.yml
+        && chown 1654:1654 /certificates /traefik-settings /crowdsec-settings
+        && chmod 700 /traefik-settings /crowdsec-settings
+    network_mode: none
+    volumes:
+      - certificates:/certificates
+      - traefik-settings:/traefik-settings
+      - crowdsec-settings:/crowdsec-settings
+
+  traefik:
+    image: traefik:v3.8.3
+    restart: unless-stopped
+    entrypoint: ["sh", "/run.sh"]
+    #{ports}
+    environment:
+      GATE_HOSTNAME: ${GATE_HOSTNAME:?}
+      LAN_RANGES: ${LAN_RANGES:?}
+    configs:
+      - source: traefik.yml
+        target: /etc/traefik/traefik.yml
+      - source: traefik-gate.yml
+        target: /gate/static/gate.yml
+      - source: traefik-middlewares.yml
+        target: /gate/static/middlewares.yml
+      - source: traefik-run.sh
+        target: /run.sh
+      - source: traefik-rotate.sh
+        target: /rotate.sh
+    secrets:
+      - bouncer_key
+    volumes:
+      - certificates:/etc/traefik/dynamic:ro
+      - traefik-settings:/gate/settings:ro
+      - traefik-status:/gate/status
+      - acme:/acme
+      - geoblock:/data/geoblock
+      - traefik-logs:/var/log/traefik
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    networks:
+      #{traefik-networks}
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.3
+    restart: unless-stopped
+    entrypoint: ["sh", "/start.sh"]
+    environment:
+      COLLECTIONS: crowdsecurity/traefik crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+      APPSEC_RULES: crowdsecurity/crs-4.31 crowdsecurity/crs-exclusion-plugin-nextcloud
+      # This one bans a visitor from every site after four OWASP matches, which can be false alarms.
+      DISABLE_SCENARIOS: crowdsecurity/appsec-native
+      # Adds a login for Gate, which shows and lifts bans.
+      AGENT_USERNAME: gate
+      AGENT_PASSWORD: ${CROWDSEC_PASSWORD:?}
+      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?}
+      # For start.sh. Without a key, CrowdSec isn't in the CrowdSec console.
+      CONSOLE_KEY: ${CROWDSEC_ENROLL_KEY:-}
+      CONSOLE_NAME: ${GATE_HOSTNAME:?}
+    configs:
+      - source: crowdsec-start.sh
+        target: /start.sh
+      - source: crowdsec-run.sh
+        target: /run.sh
+      - source: crowdsec-acquis.yaml
+        target: /gate/files/acquis.yaml
+      #{crowdsec-configs}
+    volumes:
+      - crowdsec-settings:/gate/settings:ro
+      - crowdsec-status:/gate/status
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+      - traefik-logs:/var/log/traefik:ro
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    networks:
+      #{crowdsec-networks}
+
+  gate:
+    image: ghcr.io/sockless-coding/sockless-gate:${GATE_VERSION:-latest}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # Requests for any other name are refused, so a generated route can never expose this app.
+      AllowedHosts: ${GATE_HOSTNAME:?};gate;localhost
+      ConnectionStrings__Gate: Host=db;Database=gate;Username=gate;Password=${DB_PASSWORD:?}
+      Gate__TraefikConfigKey: ${TRAEFIK_CONFIG_KEY:?}
+      Gate__SetupCode: ${GATE_SETUP_CODE:-}
+      Gate__CrowdSecPassword: ${CROWDSEC_PASSWORD:?}
+      Gate__KeysPath: /keys
+      Gate__CertificatesPath: /certificates
+      Gate__ReservedHostnames__0: ${GATE_HOSTNAME:?}
+      Gate__TraefikSettingsPath: /services/traefik/settings
+      Gate__TraefikStatusPath: /services/traefik/status
+      Gate__CrowdSecSettingsPath: /services/crowdsec/settings
+      Gate__CrowdSecStatusPath: /services/crowdsec/status
+      # Issuers to begin with, to be completed under Certificates, Issuers. Only read at the very first start.
+      Gate__CertResolvers__0__Name: le
+      Gate__CertResolvers__0__Label: Let's Encrypt
+      Gate__CertResolvers__0__Wildcard: "true"
+      Gate__CertResolvers__1__Name: le-http
+      Gate__CertResolvers__1__Label: Let's Encrypt (HTTP challenge)
+    volumes:
+      - gate-keys:/keys
+      - certificates:/certificates
+      - traefik-logs:/var/log/traefik:ro
+      - traefik-settings:/services/traefik/settings
+      - traefik-status:/services/traefik/status:ro
+      - crowdsec-settings:/services/crowdsec/settings
+      - crowdsec-status:/services/crowdsec/status:ro
+    depends_on:
+      db:
+        condition: service_started
+      prepare:
+        condition: service_completed_successfully
+    networks:
+      - control
+      - data
+
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gate
+      POSTGRES_USER: gate
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - db:/var/lib/postgresql
+    networks:
+      - data
+
+networks:
+  #{networks}
+
+volumes:
+  acme: {}
+  certificates: {}
+  geoblock: {}
+  traefik-logs: {}
+  traefik-settings: {}
+  traefik-status: {}
+  crowdsec-settings: {}
+  crowdsec-status: {}
+  crowdsec-config: {}
+  crowdsec-data: {}
+  gate-keys: {}
+  db: {}
+
+secrets:
+  bouncer_key:
+    environment: CROWDSEC_BOUNCER_KEY
+
+configs:
+  #{configs}

@@ -1,0 +1,7 @@
+name: sockless-gate/strict
+default_remediation: ban
+inband_rules:
+  - sockless-gate/limits
+  - sockless-gate/strict-setup
+  - sockless-gate/no-exceptions
+  - crowdsecurity/crs-4.31

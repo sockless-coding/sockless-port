@@ -1,0 +1,4 @@
+name: sockless-gate/standard
+default_remediation: ban
+inband_rules:
+  - sockless-gate/limits

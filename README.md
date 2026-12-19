@@ -146,6 +146,19 @@ curl -H "Authorization: Bearer spt_…" -X POST https://port.example.com/api/sta
 
 About 20 common apps come with Sockless Port and need no internet access. Administrators can add feeds under **Template sources**: Portainer's app template format (version 2 or 3, e.g. Portainer's own list or Lissy93/portainer-templates) and the linuxserver.io API, offered there with one click. Feeds are downloaded when added and again daily, and kept in `/data/templates`. Stack templates' compose files are fetched from GitHub or GitLab when the template is opened. Nothing is downloaded until an administrator adds a feed.
 
+### Sockless Gate
+
+**Templates**, **Set up Sockless Gate** installs [Sockless Gate](https://github.com/sockless-coding/sockless-gate): Traefik and CrowdSec, controlled from a page on your LAN. The form asks for:
+
+- **The address of its page**, and which LAN addresses may open it.
+- **The edge network:** a new one, or an existing one with a fixed IP address for Traefik. On a macvlan or ipvlan network Traefik gets its own address on your LAN, and the host's ports aren't published.
+- **The networks of your apps**, which Traefik joins as well.
+- **A CrowdSec enrolment key**, optional. If enrolling fails, CrowdSec runs without it and its log says why.
+
+Passwords and keys are made when you save. Check the files, deploy, then open Gate's page and enter `GATE_SETUP_CODE` from the stack's `.env`. Everything is in the stack's two files, so it also works on remote endpoints. Gate's own `backup.sh` doesn't apply to it: use the stack's *Snapshots and backups* tab.
+
+Containers on every network Traefik joins can read its status API on port 8081, which lists your sites and their backends. On a macvlan or ipvlan edge network, so can your LAN.
+
 ### Notifications
 
 Administrators set up notifications under **Notifications**: channels (a webhook, an ntfy topic, a Gotify server or email over SMTP) and rules that say what goes to which channel, for one endpoint or all. Rules can send containers that exit with an error, keep restarting or turn unhealthy; endpoints that are offline for two minutes; agents older than the server; new critical or high vulnerabilities; image updates found by the scheduled check; CPU or memory above a threshold for some minutes (needs resource history on); and failed stack jobs. Each alert is sent once until it clears, and a rule's quiet period holds back repeats. Set the server's address there too, so notifications link to the page about each alert.

@@ -1,0 +1,9 @@
+# CrowdSec also reads Traefik's access log, where several 403 answers in a row look like a brute-force attempt and lead
+# to a ban. Submitted content that the firewall itself refused may be a false alarm, so those lines don't count.
+# Attacks in the address (GET) still do, and so does everything the firewall reports as a known exploit.
+name: sockless-gate/refused-by-firewall
+description: Ignore access log lines for submitted content the firewall refused
+whitelist:
+  reason: already refused by the firewall
+  expression:
+    - evt.Meta.service == 'http' && evt.Parsed.verb not in ['GET', 'HEAD'] && evt.Line.Raw contains '"downstream_X-Gate-Remediation":"ban"'

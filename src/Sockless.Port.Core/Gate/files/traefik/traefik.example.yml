@@ -1,0 +1,46 @@
+# Copy to traefik.yml and fill in the key. The copy stays out of Git.
+api: {}
+
+entryPoints:
+  web:
+    address: ":80"
+    http: { redirections: { entryPoint: { to: websecure, scheme: https } } }
+  websecure:
+    address: ":443"
+    asDefault: true
+    # No http.tls here: Sockless Gate sets TLS on every router, and that would replace these settings anyway.
+    transport: { respondingTimeouts: { readTimeout: 0s } }   # large uploads
+  # Read-only API for the status pages. Not published; only containers on these networks reach it.
+  control:
+    address: ":8081"
+
+providers:
+  file: { directory: /etc/traefik/dynamic, watch: true }
+  http:
+    endpoint: "http://gate:8080/traefik/config"
+    pollInterval: 5s
+    headers: { X-Gate-Key: "<TRAEFIK_CONFIG_KEY from .env>" }
+
+accessLog:
+  filePath: /var/log/traefik/access.log
+  format: json
+  fields:
+    headers:
+      defaultMode: drop
+      names:
+        X-Geoblock-Decision: keep
+        X-IPCountry: keep
+        X-Gate-Remediation: keep
+
+# Certificate issuers (certificatesResolvers) are set up in Sockless Gate, under Certificates. run.sh adds them here when
+# Traefik starts. A section written by hand works until then, and is ignored afterwards.
+
+experimental:
+  plugins:
+    bouncer:
+      moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+      version: v1.8.5
+    geoblock:
+      moduleName: github.com/david-garcia-garcia/traefik-geoblock
+      version: v1.2.2
+      settings: { useunsafe: true }

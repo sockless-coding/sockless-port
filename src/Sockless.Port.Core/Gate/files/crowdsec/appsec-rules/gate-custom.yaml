@@ -1,0 +1,4 @@
+# Does nothing. CrowdSec doesn't start when there is no rule at all that matches sockless-gate/custom-*.
+name: sockless-gate/custom-none
+seclang_rules:
+  - SecAction "id:7300300,phase:1,pass,t:none,nolog"
