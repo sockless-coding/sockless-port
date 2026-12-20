@@ -1,0 +1,5 @@
+# The firewall rules made in Sockless Gate. Every level uses them.
+name: sockless-gate/custom
+default_remediation: ban
+inband_rules:
+  - sockless-gate/custom-*

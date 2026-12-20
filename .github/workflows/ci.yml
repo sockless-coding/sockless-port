@@ -126,8 +126,23 @@ jobs:
               ;;
           esac
 
+      # Before the tests rather than during: rootless Podman answers nothing for half a minute while it unpacks these,
+      # and other tests then give up waiting for the engine.
+      - name: Pull the images of Sockless Gate
+        run: |
+          sed -n 's/^    image: //p' src/Sockless.Port.Core/Gate/files/compose.yaml | sed 's/\${GATE_VERSION:-latest}/latest/' | sort -u |
+            while read -r image; do
+              case "$image" in ghcr.io/*) ;; */*) image="docker.io/$image" ;; *) image="docker.io/library/$image" ;; esac
+              if [ "$SOCKLESS_PORT_TEST_EXPECT" = podman ]; then
+                podman --url "$SOCKLESS_PORT_TEST_ENGINE" pull -q "$image"
+              else
+                docker pull -q "$image"
+              fi
+            done
+
+      # One test project at a time: they share the engine, and the prune test removes what others are using.
       - name: Integration tests
-        run: dotnet test -c Release -- --filter-trait "Category=Integration"
+        run: dotnet test -c Release --max-parallel-test-modules 1 -- --filter-trait "Category=Integration"
 
       - name: Engine log
         if: failure() && startsWith(matrix.engine, 'podman')

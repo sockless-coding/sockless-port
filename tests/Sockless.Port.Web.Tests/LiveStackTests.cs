@@ -321,4 +321,49 @@ public sealed partial class LiveStackTests : IAsyncLifetime
 
     [GeneratedRegex("name=\"Reviewed\" value=\"([0-9a-f]+)\"")]
     private static partial Regex ReviewedField();
+
+    /// <summary>Sockless Gate from its form: every container works with files that are only in the compose file.</summary>
+    [Fact]
+    public async Task Sockless_gate_deploys_from_its_form_onto_existing_networks()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var page = "/endpoints/1/templates/sockless-gate";
+        await Client.CreateNetworkAsync(new() { Name = Outside, Driver = "bridge", Ipam = new() { Config = [new() { Subnet = "10.213.7.0/24" }] } }, ct);
+        Assert.Contains(Outside, await _browser.GetStringAsync(page, ct));
+
+        var saved = await PostAsync(page, page, new()
+        {
+            ["Name"] = _name, ["Form.Hostname"] = "gate.example.com", ["Form.LanRanges"] = "10.0.0.0/8",
+            ["Form.EdgeNetwork"] = Outside, ["Form.EdgeAddress"] = "10.213.7.26", ["Form.Ports"] = "None",
+        });
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        await _factory.Services.GetRequiredService<StackJobs>().StartAsync(_factory.LocalEndpoint, _name, StackOperation.Deploy);
+        await JobEndAsync();
+
+        var containers = await Client.ListContainersAsync(
+            new Dictionary<string, string[]> { ["label"] = [$"com.docker.compose.project={_name}"] }, all: true, ct);
+        string Id(string service) => containers.Single(c => c.Labels!["com.docker.compose.service"] == service).Id;
+        var (traefik, _) = await Client.InspectContainerAsync(Id("traefik"), ct);
+        Assert.Equal("10.213.7.26", traefik.NetworkSettings!.Networks![Outside].IpAddress);
+
+        // Traefik read the file behind the link, and Gate answers through it.
+        var answer = "";
+        for (var i = 0; i < 180 && !answer.Contains("<html", StringComparison.OrdinalIgnoreCase); i++)
+        {
+            await Task.Delay(1000, ct);
+            answer = await ExecAsync(Id("traefik"), "wget -qO- -T 5 --no-check-certificate --header 'Host: gate.example.com' https://10.213.7.26/setup 2>&1");
+        }
+        Assert.Contains("Sockless Gate", answer);
+        // It also takes Gate's routes, which needs the key they share.
+        var middlewares = await ExecAsync(Id("traefik"), "wget -qO- --header 'Host: traefik' http://127.0.0.1:8081/api/http/middlewares");
+        Assert.Contains("lan-only@file", middlewares);
+        Assert.DoesNotContain("\"disabled\"", middlewares);
+        Assert.Contains("10.0.0.0/8", middlewares);
+        // CrowdSec has the rules and the parser that came as configs.
+        Assert.Contains("gate-refused", await ExecAsync(Id("crowdsec"), "ls /etc/crowdsec/parsers/s02-enrich"));
+        Assert.Contains("name: strict-nextcloud", await ExecAsync(Id("crowdsec"), "cat /etc/crowdsec/acquis.yaml"));
+    }
+
+    private async Task<string> ExecAsync(string container, string script) =>
+        (await Client.RunExecAsync(container, ["sh", "-c", script], cancellationToken: TestContext.Current.CancellationToken)).Stdout;
 }

@@ -1,0 +1,28 @@
+filenames: [/var/log/traefik/access.log]
+labels: { type: traefik }
+---
+# One listener per firewall level. The middlewares in traefik/dynamic/middlewares.yml choose by port.
+# "routines" is how many requests a listener inspects at once. With the default of 1, one slow request holds up all.
+# Standard: known exploits and a few generic rules.
+source: appsec
+name: standard
+listen_addr: 0.0.0.0:7422
+routines: 4
+appsec_configs: [crowdsecurity/appsec-default, sockless-gate/standard, sockless-gate/custom, sockless-gate/exceptions]
+labels: { type: appsec }
+---
+# Strict: adds the OWASP Core Rule Set.
+source: appsec
+name: strict
+listen_addr: 0.0.0.0:7423
+routines: 4
+appsec_configs: [crowdsecurity/appsec-default, sockless-gate/strict, sockless-gate/custom, sockless-gate/exceptions]
+labels: { type: appsec }
+---
+# Strict, with the OWASP project's exceptions for Nextcloud.
+source: appsec
+name: strict-nextcloud
+listen_addr: 0.0.0.0:7424
+routines: 4
+appsec_configs: [crowdsecurity/appsec-default, sockless-gate/strict-nextcloud, sockless-gate/custom, sockless-gate/exceptions]
+labels: { type: appsec }

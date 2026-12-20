@@ -1,0 +1,4 @@
+# Used by every level. The default refuses requests with more than 1000 values, which large JSON documents exceed.
+name: sockless-gate/limits
+seclang_rules:
+  - SecArgumentsLimit 10000

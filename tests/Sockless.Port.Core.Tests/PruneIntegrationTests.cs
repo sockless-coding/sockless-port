@@ -17,7 +17,7 @@ using Sockless.Port.Volumes;
 
 namespace Sockless.Port.Core.Tests;
 
-/// <summary>Tests that change the whole engine (prunes), run on their own after the others so they can't remove what another test just made.</summary>
+/// <summary>Tests that change the whole engine (prunes), run on their own after the others so they can't remove what another test just made. Other test projects only wait with <c>--max-parallel-test-modules 1</c>.</summary>
 [CollectionDefinition(nameof(EngineWide), DisableParallelization = true)]
 public sealed class EngineWide;
 

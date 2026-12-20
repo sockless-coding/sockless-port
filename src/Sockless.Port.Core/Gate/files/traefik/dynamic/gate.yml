@@ -1,0 +1,16 @@
+# The route to Sockless Gate's own UI. It doesn't depend on the config that Sockless Gate generates.
+http:
+  routers:
+    gate:
+      # (?i) because Gate ignores case in addresses, and Traefik does not.
+      rule: "Host(`{{ env "GATE_HOSTNAME" }}`) && !PathRegexp(`(?i)^/traefik`)"
+      entryPoints: [websecure]
+      service: gate
+      middlewares: [lan-only, secure-headers]
+      tls: { certResolver: le }
+    api:
+      rule: "Host(`traefik`) && PathPrefix(`/api`)"
+      entryPoints: [control]
+      service: api@internal
+  services:
+    gate: { loadBalancer: { servers: [{ url: "http://gate:8080" }] } }

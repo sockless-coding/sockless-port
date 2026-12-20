@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Templates\builtin-templates.json" LogicalName="Sockless.Port.Templates.builtin-templates.json" />
+    <EmbeddedResource Include="Gate\files\**\*" Exclude="Gate\files\README.md" LogicalName="Sockless.Port.Gate/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Sockless.Port.Core.Tests" />

@@ -1,0 +1,5 @@
+# The OWASP rules load every installed exception package, for all sites. This switches them off again.
+# Add a line here for each package you install.
+name: sockless-gate/no-exceptions
+seclang_rules:
+  - SecAction "id:7300200,phase:1,pass,t:none,nolog,setvar:'tx.nextcloud-rule-exclusions-plugin_enabled=0'"

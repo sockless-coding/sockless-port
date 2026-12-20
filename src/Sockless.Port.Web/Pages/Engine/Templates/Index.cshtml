@@ -37,6 +37,17 @@
         </div>
     }
 
+    @if (!Model.Filtered)
+    {
+        <section class="card mb-6 flex flex-wrap items-center justify-between gap-4" aria-labelledby="gate-title">
+            <div class="min-w-0 flex-1">
+                <h3 id="gate-title" class="font-heading text-lg leading-tight text-heading">Sockless Gate</h3>
+                <p class="mt-1 text-secondary">A reverse proxy with a firewall and certificates, on Traefik and CrowdSec. Guided setup of its networks and keys.</p>
+            </div>
+            <a asp-page="/Engine/Templates/Gate" asp-route-endpointId="@Model.EndpointId" class="btn-soft">Set up Sockless Gate</a>
+        </section>
+    }
+
     <form method="get" role="search" aria-label="Filter templates" class="mb-4 flex flex-wrap items-end gap-3">
         <div class="field min-w-[14rem] flex-1">
             <label for="filter-q">Search</label>

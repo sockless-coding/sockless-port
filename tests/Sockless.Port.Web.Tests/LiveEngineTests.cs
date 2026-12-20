@@ -33,7 +33,7 @@ public sealed class LiveEngineTests : IDisposable
         Assert.Contains(">Containers<", html);
 
         var disk = await browser.GetStringAsync("/endpoints/1?handler=DiskUsage", TestContext.Current.CancellationToken);
-        Assert.Contains(">Images<", disk);
+        Assert.True(disk.Contains(">Images<", StringComparison.Ordinal), disk);
         Assert.Contains(">Reclaimable<", disk);
     }
 

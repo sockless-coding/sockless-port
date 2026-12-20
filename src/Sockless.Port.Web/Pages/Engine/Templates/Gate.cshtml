@@ -1,0 +1,183 @@
+@page "/endpoints/{endpointId:int}/templates/sockless-gate"
+@model Sockless.Port.Web.Pages.Engine.Templates.GateModel
+@using Sockless.Port.Gate
+@{
+    ViewData["Title"] = GateSetup.Title;
+    string Describe(Sockless.Port.Docker.Models.NetworkSummary n) =>
+        string.Join(", ", new[] { n.Driver }.Concat((n.Ipam?.Config ?? []).Select(c => c.Subnet)).Where(s => !string.IsNullOrEmpty(s)));
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <nav aria-label="Breadcrumb" class="mb-3 font-mono text-xs text-secondary">
+        <a asp-page="/Engine/Templates/Index" asp-route-endpointId="@Model.EndpointId" class="hover:underline">Templates</a>
+        <span class="text-line-accent" aria-hidden="true">/</span>
+        <span aria-current="page">@GateSetup.Title</span>
+    </nav>
+    <div class="mb-6">
+        <h2 class="page-title">@GateSetup.Title</h2>
+        <p class="mt-1 max-w-3xl text-secondary">
+            A reverse proxy with a firewall and certificates: Traefik and CrowdSec, controlled from a page on your LAN.
+            Passwords and keys are made for you.
+            <a href="@GateSetup.ProjectUrl" class="text-accent underline" rel="noopener noreferrer" target="_blank">About Sockless Gate</a>
+        </p>
+    </div>
+
+    @if (Model.Networks is null)
+    {
+        <div class="callout warning mb-4" role="alert">
+            <icon name="exclamation-triangle" class="h-5 w-5" />
+            <p>@Model.Connection.Name can't be reached, so its networks can't be listed. You can only set up Gate with a network of its own now.</p>
+        </div>
+    }
+
+    <form method="post" class="space-y-6" novalidate>
+        <section class="card space-y-4" aria-labelledby="gate-title">
+            <h3 id="gate-title" class="section-title">Gate</h3>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div class="field">
+                    <label asp-for="Form.Hostname">Address of its page</label>
+                    <input asp-for="Form.Hostname" class="font-mono" placeholder="gate.example.com" autocomplete="off" spellcheck="false" aria-describedby="hostname-hint" />
+                    <p class="hint" id="hostname-hint">A DNS name that leads to Traefik on your LAN.</p>
+                    <partial name="_FieldError" model='"Form_Hostname"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Name">Stack name</label>
+                    <input asp-for="Name" class="font-mono" autocomplete="off" spellcheck="false" />
+                    <partial name="_FieldError" model='"Name"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.LanRanges">LAN addresses</label>
+                    <input asp-for="Form.LanRanges" class="font-mono" autocomplete="off" spellcheck="false" aria-describedby="ranges-hint" />
+                    <p class="hint" id="ranges-hint">Only these can open Gate's page and the sites you make LAN only.</p>
+                    <partial name="_FieldError" model='"Form_LanRanges"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.Version">Release</label>
+                    <input asp-for="Form.Version" class="font-mono" placeholder="latest" autocomplete="off" spellcheck="false" aria-describedby="version-hint" />
+                    <p class="hint" id="version-hint">Empty for the newest.</p>
+                    <partial name="_FieldError" model='"Form_Version"' />
+                </div>
+            </div>
+        </section>
+
+        <section class="card space-y-4" aria-labelledby="edge-title">
+            <div>
+                <h3 id="edge-title" class="section-title">Edge network</h3>
+                <p class="text-secondary">Where visitors reach Traefik.</p>
+            </div>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div class="field">
+                    <label asp-for="Form.EdgeNetwork">Network</label>
+                    <select asp-for="Form.EdgeNetwork">
+                        <option value="">A new one, in this stack</option>
+                        @foreach (var network in (Model.Networks ?? []).Where(n => !n.Internal))
+                        {
+                            <option value="@network.Name">@network.Name (@Describe(network))</option>
+                        }
+                    </select>
+                    <partial name="_FieldError" model='"Form_EdgeNetwork"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.EdgeAddress">Traefik's IP address</label>
+                    <input asp-for="Form.EdgeAddress" class="font-mono" placeholder="192.168.1.26" autocomplete="off" spellcheck="false" aria-describedby="address-hint" />
+                    <p class="hint" id="address-hint">For an existing network. Empty lets the engine pick one.</p>
+                    <partial name="_FieldError" model='"Form_EdgeAddress"' />
+                </div>
+                <div class="field md:col-span-2">
+                    <label asp-for="Form.Ports">Ports on the host</label>
+                    <select asp-for="Form.Ports" aria-describedby="ports-hint">
+                        <option value="@GatePorts.Auto">Publish, unless the network is macvlan or ipvlan</option>
+                        <option value="@GatePorts.Publish">Publish</option>
+                        <option value="@GatePorts.None">Don't publish</option>
+                    </select>
+                    <p class="hint" id="ports-hint">On a macvlan or ipvlan network, Traefik has its own address on the LAN and doesn't need the host's ports.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="Form.HttpPort">HTTP port</label>
+                    <input asp-for="Form.HttpPort" class="font-mono" inputmode="numeric" autocomplete="off" />
+                    <partial name="_FieldError" model='"Form_HttpPort"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.HttpsPort">HTTPS port</label>
+                    <input asp-for="Form.HttpsPort" class="font-mono" inputmode="numeric" autocomplete="off" />
+                    <partial name="_FieldError" model='"Form_HttpsPort"' />
+                </div>
+            </div>
+            @if (Model.NoGatewayPriority)
+            {
+                <div class="callout warning">
+                    <icon name="exclamation-triangle" class="h-5 w-5" />
+                    <p>This engine can't be told which network replies leave through (that needs Docker 28). With several networks, check that visitors get an answer.</p>
+                </div>
+            }
+        </section>
+
+        <section class="card space-y-4" aria-labelledby="networks-title">
+            <div>
+                <h3 id="networks-title" class="section-title">Networks of your apps</h3>
+                <p class="text-secondary">Traefik joins these too, so it can reach the containers on them by name. You can add more later on Traefik's container page.</p>
+            </div>
+            @if (Model.Networks is { Count: > 0 } networks)
+            {
+                <fieldset>
+                    <legend class="sr-only">Networks of your apps</legend>
+                    <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
+                        @foreach (var network in networks)
+                        {
+                            <label class="flex items-start gap-2">
+                                <input type="checkbox" name="Form.Networks" value="@network.Name" class="mt-1 accent-accent" checked="@Model.Form.Networks.Contains(network.Name)" />
+                                <span class="min-w-0"><span class="break-all font-mono">@network.Name</span> <span class="text-xs text-secondary">@Describe(network)</span></span>
+                            </label>
+                        }
+                    </div>
+                </fieldset>
+            }
+            else
+            {
+                <p class="text-secondary">There are no networks to join.</p>
+            }
+            <partial name="_FieldError" model='"Form_Networks"' />
+        </section>
+
+        <section class="card space-y-4" aria-labelledby="crowdsec-title">
+            <div>
+                <h3 id="crowdsec-title" class="section-title">CrowdSec console</h3>
+                <p class="text-secondary">Optional. CrowdSec also works without an account.</p>
+            </div>
+            <div class="field max-w-xl">
+                <label asp-for="Form.EnrollKey">Enrolment key</label>
+                <input asp-for="Form.EnrollKey" class="font-mono" autocomplete="off" spellcheck="false" aria-describedby="enroll-hint" />
+                <p class="hint" id="enroll-hint">
+                    From <a href="https://app.crowdsec.net" class="text-accent underline" rel="noopener noreferrer" target="_blank">app.crowdsec.net</a>. Accept the server there after deploying.
+                </p>
+                <partial name="_FieldError" model='"Form_EnrollKey"' />
+            </div>
+        </section>
+
+        @if (Model.Preview is { } preview)
+        {
+            <details class="card" open>
+                <summary class="section-title mb-0 cursor-pointer">Files it makes</summary>
+                <div class="mt-4 space-y-4">
+                    <div>
+                        <p class="label-caps mb-1">compose.yaml</p>
+                        <pre class="code-block max-h-[32rem]" tabindex="0" aria-label="compose.yaml">@preview.Compose</pre>
+                    </div>
+                    <div>
+                        <p class="label-caps mb-1">.env</p>
+                        <pre class="code-block max-h-64" tabindex="0" aria-label=".env">@preview.Env</pre>
+                    </div>
+                </div>
+            </details>
+        }
+
+        <div class="flex flex-wrap items-center justify-end gap-2">
+            <button type="submit" class="btn-soft" asp-page-handler="Preview">
+                <icon name="eye" class="h-4 w-4" /> Preview files
+            </button>
+            <button type="submit" class="btn-primary">
+                <icon name="arrow-down-on-square" class="h-4 w-4" /> Save and review
+            </button>
+        </div>
+    </form>
+</div>

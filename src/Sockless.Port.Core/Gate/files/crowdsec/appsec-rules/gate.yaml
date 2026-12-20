@@ -1,0 +1,5 @@
+# Runs before the OWASP Core Rule Set on every Strict site.
+name: sockless-gate/strict-setup
+seclang_rules:
+  # The default only allows GET, HEAD, POST and OPTIONS, which breaks ordinary REST APIs.
+  - SecAction "id:7300100,phase:1,pass,t:none,nolog,setvar:'tx.allowed_methods=|GET| |HEAD| |POST| |OPTIONS| |PUT| |PATCH| |DELETE|'"

@@ -578,6 +578,19 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Tests:** every form of `networks:` in and out, names and labels, what's refused, and the order of file and engine against an engine in memory; end to end (`LiveStackTests`) on Docker 29.10 and Podman 6.2, rootful and rootless: connected from the container's page and disconnected from the network's, each lasting through a deploy.
 - **Not built:** writing changes made earlier without the option, removing a declaration no service uses any more, changing the aliases or address of a connected network (disconnect and connect again), and the files of swarm stacks.
 
+### Phase 28: Setting up Sockless Gate
+
+- A form that deploys Sockless Gate as a stack: its edge network and address, the networks of the apps, its passwords and keys, and the CrowdSec enrolment key.
+
+**Status: done.** Notes:
+- **Page** (`/endpoints/{id}/templates/sockless-gate`, operators; a card on the templates page): saves an ordinary Compose stack and opens its review. The preview shows placeholders for the keys. Refuses a name whose project still has volumes, since the database in them keeps its old password.
+- **Files** (`Gate/GateSetup`, `Gate/files/`): Gate's own compose file bind-mounts files from its repository, which a stack here can't (its folder isn't on the engine's host). Each is a Compose config with inline content instead, which Compose copies into the container. Traefik's two dynamic files are reached through links that `prepare` makes in the certificates volume, because nothing can be copied into a volume that's mounted read-only. CrowdSec's are copied into its volume when it starts (`files/start-crowdsec.sh`), because Podman hides configs placed under a volume.
+- **Networks:** Traefik gets `gw_priority` on the edge network when it joins others too, left out below engine API 1.48 (Docker 28). With an existing edge network, CrowdSec gets an `outbound` network of its own: on a macvlan it could take an address that's in use on the LAN.
+- **Enrolment** (also in `start-crowdsec.sh`) runs beside CrowdSec. The image's own `ENROLL_KEY` stops CrowdSec from starting when the key is wrong or the console can't be reached, and the firewall then blocks every site.
+- **Changes later:** Compose recreates a container when its variables change, not when only a config's content does. So the LAN ranges are a variable in `.env`, which Traefik's template reads.
+- **Tests:** the files for each choice, wrong values, the page offline; end to end (`LiveStackTests`) on an existing network with a fixed address, on Docker 29.10 and rootful Podman 6.2.
+- **Not built:** changing these choices later through the form (edit the files, or use the container's *Networks* card), newer copies of Gate's files for existing stacks, sign-in providers, Active Directory, and connecting Gate back to Sockless Port (add them in the editor).
+
 ## Risks and notes
 
 - **Socket access is root on the host.** This is documented clearly. The server and agent run as non-root users in the docker group; a read-only socket mode (via a proxy) is an option for viewer-only setups.

@@ -119,6 +119,49 @@ public sealed class TemplatePagesTests : IDisposable
     }
 
     [Fact]
+    public async Task Sockless_gate_is_set_up_from_its_own_form()
+    {
+        const string Page = "/endpoints/1/templates/sockless-gate";
+        var ct = TestContext.Current.CancellationToken;
+        var browser = await _factory.CreateSignedInBrowserAsync();
+        await _factory.WaitForStateAsync<EndpointOffline>();
+        var store = _factory.Services.GetRequiredService<StackStore>();
+
+        Assert.Contains($"href=\"{Page}\"", await browser.GetStringAsync("/endpoints/1/templates", ct));
+        var form = await browser.GetStringAsync(Page, ct);
+        Assert.Contains("name=\"Form.EdgeAddress\"", form);
+        Assert.Contains("name=\"Form.EnrollKey\"", form);
+        Assert.Contains("its networks can't be listed", form);
+
+        // An existing network can't be checked while the engine is offline, and nothing is saved.
+        var bad = await PostAsync(browser, Page, Page, new() { ["Name"] = "gate", ["Form.Hostname"] = "gate.example.com", ["Form.EdgeNetwork"] = "ext_net" });
+        Assert.Contains("networks can&#x27;t be checked", await bad.Content.ReadAsStringAsync(ct));
+        Assert.Null(await store.GetAsync(1, "gate", ct));
+
+        Dictionary<string, string> good = new()
+        {
+            ["Name"] = "gate", ["Form.Hostname"] = "gate.example.com", ["Form.EnrollKey"] = "abcdefgh12345678",
+            ["Form.HttpPort"] = "80", ["Form.HttpsPort"] = "443", ["Form.LanRanges"] = "192.168.0.0/16",
+        };
+        var preview = await (await PostAsync(browser, Page, $"{Page}?handler=Preview", good)).Content.ReadAsStringAsync(ct);
+        Assert.Contains("DB_PASSWORD=(made-when-saved)", preview);
+        Assert.Null(await store.GetAsync(1, "gate", ct));
+
+        var saved = await PostAsync(browser, Page, Page, good);
+        Assert.Equal("/endpoints/1/stacks/gate/editor?review=true", saved.Headers.Location!.OriginalString);
+        var env = StackEnv.Parse((await store.Files.ReadAsync(1, "gate", ct))!.Env);
+        Assert.Equal(64, env["DB_PASSWORD"].Length);
+        Assert.Equal("abcdefgh12345678", env["CROWDSEC_ENROLL_KEY"]);
+
+        var entries = (await _factory.Services.GetRequiredService<AuditLog>().QueryAsync(new AuditQuery(), ct)).Entries;
+        Assert.Contains(entries, e => e.Action == "Templates: create stack" && e.Target == "gate (Sockless Gate, gate.example.com)" && e.Outcome == AuditOutcome.Succeeded);
+
+        await PortFactory.CreateUserAsync(browser, "vera", Password, EndpointRole.Viewer);
+        var viewer = await _factory.SignInAsync("vera", Password);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(Page, ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Unknown_templates_are_not_found_and_viewers_cannot_use_templates()
     {
         var ct = TestContext.Current.CancellationToken;
