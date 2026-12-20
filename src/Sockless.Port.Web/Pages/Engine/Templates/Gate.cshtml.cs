@@ -89,7 +89,7 @@ public sealed class GateModel(EngineConnections connections, StackStore store) :
             return Page();
         }
 
-        Flash.Success(TempData, $"Saved {name} with new passwords and keys. Check its files and deploy it, then open https://{Form.Hostname!.Trim()} and enter GATE_SETUP_CODE from .env.");
+        Flash.Success(TempData, $"Saved {name} with new passwords and keys. Check its files and deploy it, then open {GateSetup.PageUrl(Form, edge)} and enter GATE_SETUP_CODE from .env.");
         return RedirectToPage("/Engine/Stacks/Editor", new { endpointId = EndpointId, stackName = name, review = "true" });
     }
 

@@ -1,10 +1,11 @@
 # The route to Sockless Gate's own UI. It doesn't depend on the config that Sockless Gate generates.
+# "admin" is an entry point of its own: on websecure, the port for public sites, this hostname must lead nowhere.
 http:
   routers:
     gate:
       # (?i) because Gate ignores case in addresses, and Traefik does not.
       rule: "Host(`{{ env "GATE_HOSTNAME" }}`) && !PathRegexp(`(?i)^/traefik`)"
-      entryPoints: [websecure]
+      entryPoints: [admin]
       service: gate
       middlewares: [lan-only, secure-headers]
       tls: { certResolver: le }

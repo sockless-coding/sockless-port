@@ -40,6 +40,12 @@ public sealed class GateOptions
 
     public string? HttpsPort { get; set; } = "443";
 
+    /// <summary>The host's IPv4 address on the LAN, the only one Gate's own page is published on. Only for published ports.</summary>
+    public string? GateAddress { get; set; }
+
+    /// <summary>The host's port for Gate's own page.</summary>
+    public string? GatePort { get; set; } = "8444";
+
     /// <summary>Existing networks of the apps Traefik sends visitors to.</summary>
     public List<string> Networks { get; set; } = [];
 
@@ -79,6 +85,9 @@ public static partial class GateSetup
 
     /// <summary>The first engine API with a gateway priority (Docker 28).</summary>
     public static readonly Version GatewayPriorityApi = new(1, 48);
+
+    /// <summary>Traefik's port for Gate's own page, the entry point <c>admin</c> in its files. The one for sites doesn't lead there.</summary>
+    private const int AdminPort = 8444;
 
     private const string ResourcePrefix = "Sockless.Port.Gate/";
     private const string UpstreamRanges = "[\"192.168.0.0/16\", \"10.0.0.0/8\"]";
@@ -144,6 +153,15 @@ public static partial class GateSetup
                 problems.Add(new(nameof(options.HttpsPort), "Enter a port from 1 to 65535."));
             else if (Port(options.HttpPort) == https)
                 problems.Add(new(nameof(options.HttpsPort), "Use another port than for HTTP."));
+            if (Port(options.GatePort) is not { } gate)
+                problems.Add(new(nameof(options.GatePort), "Enter a port from 1 to 65535."));
+            else if (gate == Port(options.HttpPort) || gate == Port(options.HttpsPort))
+                problems.Add(new(nameof(options.GatePort), "Use another port than for the sites."));
+            var host = options.GateAddress?.Trim() ?? "";
+            if (!IPAddress.TryParse(host, out var parsed) || parsed.AddressFamily != AddressFamily.InterNetwork || parsed.ToString() != host)
+                problems.Add(new(nameof(options.GateAddress), "Enter the host's IPv4 address on your LAN, e.g. 192.168.1.10."));
+            else if (parsed.Equals(IPAddress.Any))
+                problems.Add(new(nameof(options.GateAddress), "0.0.0.0 is every network of the host. Enter its address on your LAN, so Gate's page stays there."));
         }
 
         var ranges = Ranges(options.LanRanges);
@@ -155,6 +173,10 @@ public static partial class GateSetup
             problems.Add(new(nameof(options.LanRanges), $"{everyone} is the whole internet. Gate's page must stay on your own networks."));
         return problems;
     }
+
+    /// <summary>Where Gate's own page will be. Call <see cref="Problems"/> first.</summary>
+    public static string PageUrl(GateOptions options, NetworkSummary? edge = null) =>
+        $"https://{options.Hostname!.Trim().ToLowerInvariant()}:{(Publishes(options, edge) ? Port(options.GatePort) : AdminPort)}";
 
     /// <summary>The stack's files. Call <see cref="Problems"/> first.</summary>
     /// <param name="edge">The existing edge network, when there's one and it's known.</param>
@@ -219,7 +241,8 @@ public static partial class GateSetup
 
         var compose = Fill(Resource("compose.yaml"), new(StringComparer.Ordinal)
         {
-            ["ports"] = Publishes(options, edge) ? ["ports:", "  - \"${HTTP_PORT:-80}:80\"", "  - \"${HTTPS_PORT:-443}:443\""] : [],
+            ["ports"] = Publishes(options, edge) ? ["ports:", "  - \"${HTTP_PORT:-80}:80\"", "  - \"${HTTPS_PORT:-443}:443\"",
+                "  # Gate's page, on the LAN address only. Never forward this port in your router.", $"  - \"${{GATE_ADDRESS:?}}:${{GATE_PORT:-{AdminPort}}}:{AdminPort}\""] : [],
             ["traefik-networks"] = joined,
             ["crowdsec-configs"] = [.. crowdsec.SelectMany(c => new[] { $"- source: {c.Name}", $"  target: {c.Target}" })],
             ["crowdsec-networks"] = [existingEdge ? "- outbound" : "- edge", "- control"],
@@ -244,6 +267,8 @@ public static partial class GateSetup
         {
             Add("Traefik's ports on the host.", "HTTP_PORT", $"{Port(options.HttpPort)}");
             env.Append("HTTPS_PORT=").Append(Port(options.HttpsPort)).Append('\n');
+            Add("Gate's page is only published on this address: the host's on your LAN. Traefik can't start when the host doesn't have it.", "GATE_ADDRESS", options.GateAddress!.Trim());
+            env.Append("GATE_PORT=").Append(Port(options.GatePort)).Append('\n');
         }
         Add("Enrols CrowdSec in the CrowdSec console. Empty: it isn't enrolled.", "CROWDSEC_ENROLL_KEY", options.EnrollKey?.Trim() ?? "");
         Add("The database keeps the password it was first started with, so changing it later locks Sockless Gate out.", "DB_PASSWORD", keys.Database);

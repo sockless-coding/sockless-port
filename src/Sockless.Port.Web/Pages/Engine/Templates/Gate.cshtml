@@ -37,7 +37,7 @@
                 <div class="field">
                     <label asp-for="Form.Hostname">Address of its page</label>
                     <input asp-for="Form.Hostname" class="font-mono" placeholder="gate.example.com" autocomplete="off" spellcheck="false" aria-describedby="hostname-hint" />
-                    <p class="hint" id="hostname-hint">A DNS name that leads to Traefik on your LAN.</p>
+                    <p class="hint" id="hostname-hint">A DNS name that leads to Traefik on your LAN. The page has a port of its own, 8444 unless you change it.</p>
                     <partial name="_FieldError" model='"Form_Hostname"' />
                 </div>
                 <div class="field">
@@ -101,6 +101,18 @@
                     <label asp-for="Form.HttpsPort">HTTPS port</label>
                     <input asp-for="Form.HttpsPort" class="font-mono" inputmode="numeric" autocomplete="off" />
                     <partial name="_FieldError" model='"Form_HttpsPort"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.GateAddress">Host's LAN address</label>
+                    <input asp-for="Form.GateAddress" class="font-mono" placeholder="192.168.1.10" autocomplete="off" spellcheck="false" aria-describedby="gate-address-hint" />
+                    <p class="hint" id="gate-address-hint">For published ports. Gate's page is only opened on this address, which has to be a fixed one: Traefik doesn't start without it.</p>
+                    <partial name="_FieldError" model='"Form_GateAddress"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.GatePort">Port of Gate's page</label>
+                    <input asp-for="Form.GatePort" class="font-mono" inputmode="numeric" autocomplete="off" aria-describedby="gate-port-hint" />
+                    <p class="hint" id="gate-port-hint">Never forward this one in your router. Without published ports it's always 8444.</p>
+                    <partial name="_FieldError" model='"Form_GatePort"' />
                 </div>
             </div>
             @if (Model.NoGatewayPriority)
