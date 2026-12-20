@@ -7,7 +7,7 @@ using Sockless.Port.Web.Infrastructure;
 
 namespace Sockless.Port.Web.Pages.Engine.Networks;
 
-public sealed class CreateModel(EngineConnections connections) : EndpointPageModel(connections)
+public sealed class CreateModel(EngineConnections connections, NetworkSubnets subnets) : EndpointPageModel(connections)
 {
     protected override EndpointPermission ReadPermission => EndpointPermission.Operate;
 
@@ -45,10 +45,15 @@ public sealed class CreateModel(EngineConnections connections) : EndpointPageMod
                 ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.Name)}", $"A network named {request.Name} already exists.");
                 return Page();
             }
-            var created = await client.CreateNetworkAsync(request, cancellationToken);
+            var created = await subnets.CreateAsync(Connection, client, request, cancellationToken);
             var warning = string.IsNullOrWhiteSpace(created.Warning) ? "" : $" The engine warned: {created.Warning}";
             Flash.Success(TempData, $"Created the network {request.Name}.{warning}");
             return RedirectToPage("/Engine/Networks/Detail", new { endpointId = EndpointId, networkId = created.Id });
+        }
+        catch (SubnetsExhaustedException ex)
+        {
+            ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.Subnet)}", ex.Message);
+            return Page();
         }
         catch (Exception ex) when (EngineFailures.IsFailure(ex, cancellationToken))
         {

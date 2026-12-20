@@ -31,6 +31,7 @@ public static class WorkDisplay
         WorkKind.MoveContainer => "arrow-right-start-on-rectangle",
         WorkKind.AgentUpdate => "arrow-path",
         WorkKind.VolumeData => "circle-stack",
+        WorkKind.Network => "share",
         _ => "clipboard-document-list",
     };
 
@@ -86,6 +87,8 @@ public static class WorkDisplay
             WorkKind.VolumeData when work.Subject is { } volume && access?.Can(endpointId, EndpointPermission.Operate) == true =>
                 url.Page("/Engine/Volumes/Backups", new { endpointId, volumeName = volume }),
             WorkKind.VolumeData when work.Subject is { } volume => url.Page("/Engine/Volumes/Detail", new { endpointId, volumeName = volume }),
+            // The network keeps its name, not its ID.
+            WorkKind.Network when work.Subject is { } network => url.Page("/Engine/Networks/Detail", new { endpointId, networkId = network }),
             _ => url.Page("/Engine/Images/Index", new { endpointId }),
         };
     }

@@ -196,6 +196,56 @@ public sealed partial class LiveStackTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_stacks_network_gets_its_subnet_from_the_ranges_and_can_be_moved_to_another()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var second = Random.Shared.Next(100, 190);
+        async Task DeployAsync()
+        {
+            Assert.Equal(HttpStatusCode.Redirect, (await PostAsync($"/endpoints/1/stacks/{_name}", $"/endpoints/1/stacks/{_name}?handler=Run", new() { ["operation"] = "deploy" })).StatusCode);
+            await JobEndAsync();
+        }
+        async Task<(string Id, string? Subnet)> NetworkAsync()
+        {
+            var network = (await Client.InspectNetworkAsync($"{_name}_default", ct)).Network;
+            Assert.Single(network.Containers!);
+            return (network.Id, Assert.Single(network.Ipam!.Config!).Subnet);
+        }
+
+        await PostAsync("/endpoints/1/settings", "/endpoints/1/settings?handler=Networks", new() { ["Ranges"] = $"10.{second}.0.0/16", ["Size"] = "26" });
+        await PostAsync("/endpoints/1/stacks/create", "/endpoints/1/stacks/create", new()
+        {
+            ["Input.Name"] = _name,
+            ["Input.Compose"] = $"services:\n  app:\n    image: {Image}\n    command: [\"sleep\", \"600\"]\n    stop_grace_period: 0s\n",
+            ["deploy"] = "true",
+        });
+        Assert.Contains((await JobEndAsync()).Log, l => l.StartsWith($"The network {_name}_default gets 10.{second}.0.0/26", StringComparison.Ordinal));
+        var first = await NetworkAsync();
+        Assert.Equal($"10.{second}.0.0/26", first.Subnet);
+        var container = (await NetworksAsync()).Id;
+
+        // Deploying again keeps the network and the container, also when the ranges are gone.
+        await DeployAsync();
+        Assert.Equal(first, await NetworkAsync());
+        await PostAsync("/endpoints/1/settings", "/endpoints/1/settings?handler=Networks", new() { ["Ranges"] = "", ["Size"] = "24" });
+        await DeployAsync();
+        Assert.Equal(first, await NetworkAsync());
+        Assert.Equal(container, (await NetworksAsync()).Id);
+
+        // Moved to another subnet, in the file too: the next deploy keeps the addresses.
+        var edit = $"/endpoints/1/networks/{_name}_default/edit";
+        var moved = await PostAsync(edit, edit, new() { ["Input.Subnet"] = $"10.{second}.9.0/24", ["UpdateStack"] = "true" });
+        Assert.Equal(HttpStatusCode.Redirect, moved.StatusCode);
+        Assert.Contains("Wrote the addresses into the compose file", WebUtility.HtmlDecode(await _browser.GetStringAsync(moved.Headers.Location!.OriginalString, ct)));
+        Assert.Equal($"10.{second}.9.0/24", (await NetworkAsync()).Subnet);
+        Assert.Equal(container, (await NetworksAsync()).Id);
+        Assert.Contains("app", (await NetworksAsync()).Networks[$"{_name}_default"].Aliases!);
+        Assert.Contains($"- subnet: 10.{second}.9.0/24\n", (await _factory.Services.GetRequiredService<StackStore>().Files.ReadAsync(1, _name, ct))!.Compose);
+        await DeployAsync();
+        Assert.Equal($"10.{second}.9.0/24", (await NetworkAsync()).Subnet);
+    }
+
+    [Fact]
     public async Task A_stack_is_deployed_reviewed_redeployed_and_removed_through_the_pages()
     {
         var ct = TestContext.Current.CancellationToken;

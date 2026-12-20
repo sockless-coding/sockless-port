@@ -33,6 +33,8 @@ public sealed class StackHarness : IAsyncDisposable
 
     public StackJobs Jobs { get; private set; } = null!;
 
+    public Networks.NetworkSubnets Subnets { get; } = new();
+
     public GitCli Git { get; private set; } = null!;
 
     public StackGit StackGit { get; private set; } = null!;
@@ -72,7 +74,7 @@ public sealed class StackHarness : IAsyncDisposable
         Git = new GitCli(options, TimeProvider.System, NullLogger<GitCli>.Instance) { AllowedProtocols = "file" };
         StackGit = new StackGit(Git, NullLogger<StackGit>.Instance);
         Jobs = new StackJobs(Compose, Docker, Store, new Swarm.SwarmServices(Registries, NullLogger<Swarm.SwarmServices>.Instance),
-            StackGit, TimeProvider.System, NullLogger<StackJobs>.Instance);
+            StackGit, TimeProvider.System, NullLogger<StackJobs>.Instance, Subnets);
     }
 
     /// <summary>Adds another endpoint (local kind, at an address nothing listens on), and returns its ID.</summary>

@@ -25,8 +25,9 @@ public sealed class ComposeUnavailableException(string message) : Exception(mess
 /// <param name="ProjectDirectory">The folder holding <c>compose.yaml</c> and <c>.env</c>; null to act on the project by name only.</param>
 /// <param name="Source">For a git-backed stack: the compose file in its checkout, used instead of the copy in <paramref name="ProjectDirectory"/>
 /// (which still gives the <c>.env</c>), so relative paths resolve in the checkout.</param>
+/// <param name="Override">A second compose file's content, merged over the project's own for this run only.</param>
 public sealed record ComposeRequest(string ProjectName, IReadOnlyList<string> Arguments, DockerAddress? Engine = null, string? ProjectDirectory = null,
-    StackSource? Source = null);
+    StackSource? Source = null, string? Override = null);
 
 /// <param name="Output">Everything Compose printed (stdout and stderr, as it came), one entry per line.</param>
 /// <param name="Stdout">Standard output alone, for commands whose output is data (<c>config --format json</c>).</param>
@@ -44,6 +45,9 @@ public sealed class ComposeCli(IOptions<PortOptions> options, RegistryCredential
 {
     /// <summary>Lines kept from one run. Compose's plain progress is short; this is only a guard.</summary>
     public const int MaxOutputLines = 5000;
+
+    /// <summary>The name of <see cref="ComposeRequest.Override"/>'s file. Compose notes it on the containers, though it's gone after the run.</summary>
+    internal const string OverrideFile = "sockless-port.override.json";
 
     private const int MaxStdoutChars = 8 * 1024 * 1024;
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(20);
@@ -101,7 +105,13 @@ public sealed class ComposeCli(IOptions<PortOptions> options, RegistryCredential
         {
             // An edge agent is reached through its tunnel, which only this server can open.
             await using var bridge = EngineBridge.StartIfNeeded(request.Engine, runDirectory);
-            var start = StartInfo(tool.FileName, Arguments(tool, request));
+            string? overrideFile = null;
+            if (request.Override is { } content)
+            {
+                overrideFile = Path.Combine(runDirectory, OverrideFile);
+                await File.WriteAllTextAsync(overrideFile, content, cancellationToken);
+            }
+            var start = StartInfo(tool.FileName, Arguments(tool, request, overrideFile));
             // Without a project folder, Compose must not pick up a compose.yaml from wherever it runs.
             start.WorkingDirectory = request.Source?.Directory ?? request.ProjectDirectory ?? runDirectory;
             start.Environment.Clear();
@@ -117,13 +127,15 @@ public sealed class ComposeCli(IOptions<PortOptions> options, RegistryCredential
 
     // ---------------------------------------------------------------- arguments and environment
 
-    internal static IReadOnlyList<string> Arguments(ComposeTool tool, ComposeRequest request)
+    internal static IReadOnlyList<string> Arguments(ComposeTool tool, ComposeRequest request, string? overrideFile = null)
     {
         List<string> arguments = [.. tool.Arguments, "--ansi", "never", "--progress", "plain", "--project-name", request.ProjectName];
         if (request.ProjectDirectory is { } directory)
         {
             arguments.AddRange(["--project-directory", request.Source?.Directory ?? directory,
                 "--file", request.Source?.ComposeFile ?? Path.Combine(directory, StackFiles.ComposeFile)]);
+            if (overrideFile is not null)
+                arguments.AddRange(["--file", overrideFile]);
             var env = Path.Combine(directory, StackFiles.EnvFile);
             if (File.Exists(env))
                 arguments.AddRange(["--env-file", env]);

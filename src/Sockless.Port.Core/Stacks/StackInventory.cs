@@ -47,9 +47,10 @@ public sealed record ComposeProject(string Name, IReadOnlyList<ContainerSummary>
     /// <summary>The folder it was deployed from, on the machine that ran Compose.</summary>
     public string? WorkingDirectory => Label(StackInventory.WorkingDirLabel);
 
-    /// <summary>The compose files it was deployed from (comma-separated in the label), on that machine.</summary>
+    /// <summary>The compose files it was deployed from (comma-separated in the label), on that machine. Without what a deploy here added for itself.</summary>
     public IReadOnlyList<string> ConfigFiles => Label(StackInventory.ConfigFilesLabel) is { Length: > 0 } files
-        ? files.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        ? [.. files.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(f => !f.EndsWith(ComposeCli.OverrideFile, StringComparison.Ordinal))]
         : [];
 
     /// <summary>Sockless Port runs in one of its containers, so it must not be stopped or redeployed from here.</summary>

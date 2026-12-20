@@ -31,6 +31,7 @@ public sealed class EngineConnection
     private AgentStatus? _agent;
     private PendingEnrolment? _enrolment;
     private EdgeStatus? _edge;
+    private Networks.NetworkPool? _networkPool;
 
     public EngineConnection(int id, string name, DockerAddress address, EndpointKind kind, TimeProvider? time = null)
     {
@@ -98,6 +99,17 @@ public sealed class EngineConnection
     public DockerClient? Client
     {
         get { lock (_gate) return _state is EndpointOnline ? _client : null; }
+    }
+
+    /// <summary>Where new bridge networks get their subnets; null to let the engine choose.</summary>
+    public Networks.NetworkPool? NetworkPool
+    {
+        get { lock (_gate) return _networkPool; }
+    }
+
+    internal void SetNetworkPool(Networks.NetworkPool? pool)
+    {
+        lock (_gate) _networkPool = pool;
     }
 
     internal void SetName(string name)

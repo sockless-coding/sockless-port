@@ -591,6 +591,20 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Tests:** the files for each choice, wrong values, the page offline; end to end (`LiveStackTests`) on an existing network with a fixed address, on Docker 29.10 and rootful Podman 6.2.
 - **Not built:** changing these choices later through the form (edit the files, or use the container's *Networks* card), newer copies of Gate's files for existing stacks, sign-in providers, Active Directory, and connecting Gate back to Sockless Port (add them in the editor).
 
+### Phase 29: Network addresses
+
+- Edit a network, above all to move it out of a range that clashes with something else.
+- Choose the ranges and the size of the subnets new networks get, instead of Docker's /16.
+
+**Status: done.** Notes:
+- **Ranges** (`Networks/NetworkPool`, on the endpoint's settings page, administrators): IPv4 ranges and one size per endpoint. `NetworkSubnets` picks the first block no network on the engine overlaps, and keeps it reserved until the network exists, so two deploys at once don't get the same. Docker's own setting (`default-address-pools`) is in `daemon.json`, which its API can't change, so the page shows it to copy.
+- **Stacks** (`Stacks/StackSubnets`): `up` gets a second compose file, which only exists during the run, with the subnets of the stack's own bridge networks that set no addresses and don't exist yet. Those networks are labelled `sockless-port.subnet`, and every later deploy names the same subnet again, also after the ranges are removed: Compose compares a network's settings with a hash and makes it again when they differ. Full ranges fail the deploy rather than falling back to a /16.
+- **Editing** (`Networks/NetworkEdits`, `/endpoints/{id}/networks/{network}/edit`, operators): disconnect, remove, create, connect, not cancellable halfway. The new body is made from the raw inspect, so settings the form doesn't have stay. Containers keep their aliases, fixed addresses and gateway priority; published ports and stopped containers come along. A refusal by the engine puts the network back, and containers that can't be connected again are named.
+- **Refused before anything changes:** a subnet that overlaps another bridge network, a container's fixed address outside the new subnet, predefined and swarm networks, pods, networks Sockless Port or the endpoint's agent is on, and stacks with a running job.
+- **A stack's network:** only its addresses are edited, and written into the file's `ipam:` (`Stacks/ComposeNetworkAddresses`, in place, read back and compared). The next deploy makes the network once more, because the file changed.
+- **Tests:** ranges, picking and reserving, the file in every form, the order of calls and putting back against an engine in memory, the pages; end to end on Docker 29.10 and rootful Podman 6.2 (`LiveVolumeNetworkTests`, `LiveStackTests`).
+- **Not built:** renaming a network or changing its driver, moving fixed addresses along to the new subnet, several networks at once, IPv6 ranges, pools for swarm overlay networks (set at `docker swarm init`), and keeping a MAC address that was set by hand.
+
 ## Risks and notes
 
 - **Socket access is root on the host.** This is documented clearly. The server and agent run as non-root users in the docker group; a read-only socket mode (via a proxy) is an option for viewer-only setups.

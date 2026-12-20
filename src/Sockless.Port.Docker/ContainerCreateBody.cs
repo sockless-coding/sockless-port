@@ -141,7 +141,7 @@ public static class ContainerCreateBody
         mode is "host" or "none" || mode.StartsWith("container:", StringComparison.Ordinal);
 
     /// <summary>Keeps what the user configured (aliases, static IPs, links); drops what the engine assigned.</summary>
-    private static JsonObject CleanEndpoint(JsonObject endpoint, string shortId)
+    public static JsonObject CleanEndpoint(JsonObject endpoint, string shortId)
     {
         var clean = new JsonObject();
         if (endpoint["Aliases"] is JsonArray aliases)
@@ -155,6 +155,9 @@ public static class ContainerCreateBody
             if (endpoint[key] is { } value)
                 clean[key] = value.DeepClone();
         }
+        // Which network is the default route. Engines before API 1.48 don't report it.
+        if (endpoint["GwPriority"] is JsonValue priority && priority.TryGetValue<int>(out var number) && number != 0)
+            clean["GwPriority"] = number;
         return clean;
     }
 }
