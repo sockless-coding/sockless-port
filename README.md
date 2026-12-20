@@ -152,10 +152,22 @@ About 20 common apps come with Sockless Port and need no internet access. Admini
 
 - **The address of its page**, and which LAN addresses may open it.
 - **The edge network:** a new one, or an existing one with a fixed IP address for Traefik. On a macvlan or ipvlan network Traefik gets its own address on your LAN, and the host's ports aren't published.
+- **The host's LAN address**, when its ports are published. Gate's page has its own port, 8444, and is only open on that address. It has to be fixed: Traefik doesn't start when the host doesn't have it.
 - **The networks of your apps**, which Traefik joins as well.
 - **A CrowdSec enrolment key**, optional. If enrolling fails, CrowdSec runs without it and its log says why.
 
-Passwords and keys are made when you save. Check the files, deploy, then open Gate's page and enter `GATE_SETUP_CODE` from the stack's `.env`. Everything is in the stack's two files, so it also works on remote endpoints. Gate's own `backup.sh` doesn't apply to it: use the stack's *Snapshots and backups* tab.
+Passwords and keys are made when you save. Check the files, deploy, then open Gate's page at `https://<its address>:8444` and enter `GATE_SETUP_CODE` from the stack's `.env`. Everything is in the stack's two files, so it also works on remote endpoints. Gate's own `backup.sh` doesn't apply to it: use the stack's *Snapshots and backups* tab.
+
+Never forward port 8444 in your router. The port for sites, 443, doesn't lead to Gate's page.
+
+**Stacks made before the page had its own port** keep working on 443. To change one, back it up, and then in the stack's editor:
+
+1. In `compose.yaml`, under `configs`, `traefik.yml`, `entryPoints`, add `admin:` with `address: ":8444"` below it.
+2. Under `traefik-gate.yml`, change the router `gate` to `entryPoints: [admin]`.
+3. If Traefik has `ports`, add `"${GATE_ADDRESS:?}:${GATE_PORT:-8444}:8444"` there, and `GATE_ADDRESS=` with the host's LAN address to `.env`.
+4. Take the stack down, keeping its volumes, and deploy it again. Compose doesn't replace containers when only a config's content changes.
+
+With an OpenID Connect provider, also add the port to the redirect address there.
 
 Containers on every network Traefik joins can read its status API on port 8081, which lists your sites and their backends. On a macvlan or ipvlan edge network, so can your LAN.
 

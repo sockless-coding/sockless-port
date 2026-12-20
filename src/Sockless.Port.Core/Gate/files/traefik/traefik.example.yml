@@ -10,6 +10,9 @@ entryPoints:
     asDefault: true
     # No http.tls here: Sockless Gate sets TLS on every router, and that would replace these settings anyway.
     transport: { respondingTimeouts: { readTimeout: 0s } }   # large uploads
+  # Only for Sockless Gate's own UI (dynamic/gate.yml). compose.yaml publishes it on the LAN address alone.
+  admin:
+    address: ":8444"
   # Read-only API for the status pages. Not published; only containers on these networks reach it.
   control:
     address: ":8081"
@@ -31,6 +34,8 @@ accessLog:
         X-Geoblock-Decision: keep
         X-IPCountry: keep
         X-Gate-Remediation: keep
+        Sec-Fetch-Dest: keep # tells pages from images, scripts and so on
+        Referer: keep # Gate only stores the name of the site
 
 # Certificate issuers (certificatesResolvers) are set up in Sockless Gate, under Certificates. run.sh adds them here when
 # Traefik starts. A section written by hand works until then, and is ignored afterwards.

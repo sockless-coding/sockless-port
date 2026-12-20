@@ -1,6 +1,6 @@
 # Files of Sockless Gate
 
-Copied unchanged from `deploy/` of [sockless-gate](https://github.com/sockless-coding/sockless-gate) at commit `cef23d3`
+Copied unchanged from `deploy/` of [sockless-gate](https://github.com/sockless-coding/sockless-gate) at commit `08611ba`
 (after release 2026.12.1). Update them by copying again, never by editing; then compare `compose.yaml` here with theirs by hand.
 
 Ours are only:

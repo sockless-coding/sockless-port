@@ -401,9 +401,11 @@ public sealed partial class LiveStackTests : IAsyncLifetime
         for (var i = 0; i < 180 && !answer.Contains("<html", StringComparison.OrdinalIgnoreCase); i++)
         {
             await Task.Delay(1000, ct);
-            answer = await ExecAsync(Id("traefik"), "wget -qO- -T 5 --no-check-certificate --header 'Host: gate.example.com' https://10.213.7.26/setup 2>&1");
+            answer = await ExecAsync(Id("traefik"), "wget -qO- -T 5 --no-check-certificate --header 'Host: gate.example.com' https://10.213.7.26:8444/setup 2>&1");
         }
         Assert.Contains("Sockless Gate", answer);
+        // The port for sites doesn't lead to it.
+        Assert.Contains("404", await ExecAsync(Id("traefik"), "wget -O- -T 5 --no-check-certificate --header 'Host: gate.example.com' https://10.213.7.26/setup 2>&1"));
         // It also takes Gate's routes, which needs the key they share.
         var middlewares = await ExecAsync(Id("traefik"), "wget -qO- --header 'Host: traefik' http://127.0.0.1:8081/api/http/middlewares");
         Assert.Contains("lan-only@file", middlewares);

@@ -142,6 +142,7 @@ public sealed class TemplatePagesTests : IDisposable
         {
             ["Name"] = "gate", ["Form.Hostname"] = "gate.example.com", ["Form.EnrollKey"] = "abcdefgh12345678",
             ["Form.HttpPort"] = "80", ["Form.HttpsPort"] = "443", ["Form.LanRanges"] = "192.168.0.0/16",
+            ["Form.GateAddress"] = "192.0.2.10", ["Form.GatePort"] = "8444",
         };
         var preview = await (await PostAsync(browser, Page, $"{Page}?handler=Preview", good)).Content.ReadAsStringAsync(ct);
         Assert.Contains("DB_PASSWORD=(made-when-saved)", preview);

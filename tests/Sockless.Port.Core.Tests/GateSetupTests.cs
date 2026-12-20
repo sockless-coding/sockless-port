@@ -21,7 +21,7 @@ public sealed class GateSetupTests
 
     private static GateOptions Options(Action<GateOptions>? change = null)
     {
-        var options = new GateOptions { Hostname = "gate.example.com" };
+        var options = new GateOptions { Hostname = "gate.example.com", GateAddress = "192.0.2.10" };
         change?.Invoke(options);
         return options;
     }
@@ -40,7 +40,7 @@ public sealed class GateSetupTests
     [Fact]
     public void Traefik_joins_an_existing_edge_network_with_a_fixed_address_and_the_apps_networks()
     {
-        var options = Options(o => { o.EdgeNetwork = "ext_net"; o.EdgeAddress = "192.0.2.26"; o.Networks = ["external_web", "shop-a_default", "control", "ext_net"]; });
+        var options = Options(o => { o.EdgeNetwork = "ext_net"; o.EdgeAddress = "192.0.2.26"; o.GateAddress = null; o.Networks = ["external_web", "shop-a_default", "control", "ext_net"]; });
         Assert.Empty(GateSetup.Problems(options, Networks, Lan));
 
         var files = GateSetup.Files(options, GateKeys.Generate(), Lan, new Version(1, 51));
@@ -60,6 +60,8 @@ public sealed class GateSetupTests
         Assert.DoesNotContain("ports", Keys(traefik));
         Assert.Equal(["outbound", "control"], ((YamlSequenceNode)At(yaml, "services", "crowdsec", "networks")).Select(n => n.ToString()));
         Assert.DoesNotContain("HTTP_PORT", files.Env, StringComparison.Ordinal);
+        Assert.DoesNotContain("GATE_ADDRESS", files.Env, StringComparison.Ordinal);
+        Assert.Equal("https://gate.example.com:8444", GateSetup.PageUrl(options, Lan));
 
         Assert.DoesNotContain("gw_priority", GateSetup.Files(options, GateKeys.Generate(), Lan, new Version(1, 47)).Compose, StringComparison.Ordinal);
     }
@@ -71,12 +73,27 @@ public sealed class GateSetupTests
         var yaml = Parse(files.Compose);
         Assert.Equal(["edge", "control", "data"], Keys(yaml["networks"]));
         Assert.Equal(["edge", "control"], Keys(At(yaml, "services", "traefik", "networks")));
-        Assert.Equal(2, ((YamlSequenceNode)At(yaml, "services", "traefik", "ports")).Children.Count);
+        Assert.Equal(["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443", "${GATE_ADDRESS:?}:${GATE_PORT:-8444}:8444"],
+            ((YamlSequenceNode)At(yaml, "services", "traefik", "ports")).Select(p => p.ToString()));
+        Assert.Equal("192.0.2.10", StackEnv.Parse(files.Env)["GATE_ADDRESS"]);
         Assert.Equal("8443", StackEnv.Parse(files.Env)["HTTPS_PORT"]);
         Assert.DoesNotContain("#{", files.Compose, StringComparison.Ordinal);
         // The same image isn't pulled twice at once, which can fail.
         Assert.Equal(At(yaml, "services", "traefik", "image"), At(yaml, "services", "prepare", "image"));
         Assert.Equal("never", At(yaml, "services", "prepare", "pull_policy").ToString());
+    }
+
+    [Fact]
+    public void Gates_page_has_a_port_of_its_own()
+    {
+        var options = Options(o => o.GatePort = "9444");
+        var files = GateSetup.Files(options, GateKeys.Generate());
+        var yaml = Parse(files.Compose);
+        var routers = At(Parse(At(yaml, "configs", "traefik-gate.yml", "content").ToString().Replace("{{ env \"GATE_HOSTNAME\" }}", "x", StringComparison.Ordinal)), "http", "routers");
+        Assert.Equal(["admin"], ((YamlSequenceNode)At(routers, "gate", "entryPoints")).Select(n => n.ToString()));
+        Assert.Equal(":8444", At(Parse(At(yaml, "configs", "traefik.yml", "content").ToString()), "entryPoints", "admin", "address").ToString());
+        Assert.Equal("9444", StackEnv.Parse(files.Env)["GATE_PORT"]);
+        Assert.Equal("https://gate.example.com:9444", GateSetup.PageUrl(options));
     }
 
     [Fact]
@@ -125,6 +142,11 @@ public sealed class GateSetupTests
     [InlineData("EdgeAddress", "fd00::1")]
     [InlineData("HttpPort", "443")]
     [InlineData("HttpsPort", "70000")]
+    [InlineData("GateAddress", "")]
+    [InlineData("GateAddress", "0.0.0.0")]
+    [InlineData("GateAddress", "fd00::1")]
+    [InlineData("GatePort", "443")]
+    [InlineData("GatePort", "")]
     [InlineData("LanRanges", "")]
     [InlineData("LanRanges", "192.0.2.7")]
     [InlineData("LanRanges", "0.0.0.0/0")]
