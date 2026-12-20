@@ -130,6 +130,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ContainerConversions>();
         services.AddSingleton<BindConversions>();
         services.AddSingleton<StackNetworks>();
+        services.AddSingleton<Networks.NetworkSubnets>();
+        services.AddSingleton<Networks.NetworkEdits>();
         services.AddSingleton<GitStackTriggers>();
         services.AddHostedService(sp => sp.GetRequiredService<GitStackTriggers>());
 

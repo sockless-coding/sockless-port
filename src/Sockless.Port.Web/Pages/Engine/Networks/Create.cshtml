@@ -80,7 +80,17 @@
 
             <section class="card space-y-4" aria-labelledby="network-addresses">
                 <h3 id="network-addresses" class="section-title">Addresses</h3>
-                <p class="text-secondary">Leave these empty to let the engine choose a free subnet.</p>
+                <p class="text-secondary">
+                    @if (Model.Connection.NetworkPool is { } pool)
+                    {
+                        <text>Leave these empty to give a bridge network a free /@pool.Size from @string.Join(", ", pool.Ranges). Other drivers let the engine choose.</text>
+                    }
+                    else
+                    {
+                        <text>Leave these empty to let the engine choose a free subnet. Docker's are mostly /16 (65,533 containers).</text>
+                        <span sp-can="admin">Smaller ones, from ranges you choose, can be set in <a asp-page="/Endpoints/Settings" asp-route-endpointId="@Model.EndpointId" asp-fragment="networks" class="underline">the endpoint's settings</a>.</span>
+                    }
+                </p>
                 <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <div class="field">
                         <label asp-for="Input.Subnet">Subnet</label>

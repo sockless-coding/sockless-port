@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
 using Sockless.Port.Agents;
 using Sockless.Port.Docker;
+using Sockless.Port.Docker.Engine;
 using Sockless.Port.Engines;
+using Sockless.Port.Networks;
 using Sockless.Port.Settings;
 using Sockless.Port.Web.Infrastructure;
 
@@ -26,6 +28,28 @@ public sealed class SettingsModel(EngineConnections connections, EndpointRegistr
     /// <summary>The address for a new enrolment (an edge agent: the server's address it dials); empty keeps the current one.</summary>
     [BindProperty]
     public string? Address { get; set; }
+
+    /// <summary>The address ranges new networks get their subnets from, one per line; empty to let the engine choose.</summary>
+    [BindProperty]
+    public string? Ranges { get; set; }
+
+    /// <summary>The prefix length of those subnets.</summary>
+    [BindProperty]
+    public int Size { get; set; } = NetworkPool.DefaultSize;
+
+    /// <summary>The sizes offered, with the one in use.</summary>
+    public static IEnumerable<int> Sizes(int current) => Enumerable.Range(20, NetworkPool.SmallestSize - 20 + 1).Append(current).Distinct().Order();
+
+    /// <summary>The saved ranges as Docker's own setting; null without any, or on Podman, which has smaller ones already.</summary>
+    public string? DaemonJson => Connection.NetworkPool is { } pool && Connection.Engine?.Has(EngineCapabilities.Pods) != true
+        ? $$"""
+            {
+              "default-address-pools": [
+            {{string.Join(",\n", pool.Ranges.Select(r => $$"""    { "base": "{{r}}", "size": {{pool.Size}} }"""))}}
+              ]
+            }
+            """
+        : null;
 
     public DateTimeOffset Now => time.GetUtcNow();
 
@@ -67,7 +91,6 @@ public sealed class SettingsModel(EngineConnections connections, EndpointRegistr
     {
         if (!Load(endpointId))
             return NotFound();
-        Name = Connection.Name;
         EndpointSelection.Remember(Response, endpointId);
         return Page();
     }
@@ -90,6 +113,29 @@ public sealed class SettingsModel(EngineConnections connections, EndpointRegistr
         return RedirectToPage(new { endpointId });
     }
 
+    /// <summary>Where the endpoint's new networks get their subnets.</summary>
+    public async Task<IActionResult> OnPostNetworksAsync(int endpointId, CancellationToken cancellationToken)
+    {
+        var (ranges, size) = (Ranges, Size);
+        if (!Load(endpointId))
+            return NotFound();
+        AuditTrail.Action(HttpContext, "Endpoints: addresses of new networks");
+        var (pool, errors) = NetworkPool.Parse(ranges, size);
+        AuditTrail.Target(HttpContext, pool is null ? Connection.Name : $"{Connection.Name}: /{pool.Size} from {string.Join(", ", pool.Ranges)}");
+        if (errors.Count > 0)
+        {
+            foreach (var error in errors)
+                ModelState.AddModelError(error.Field, error.Message);
+            (Ranges, Size) = (ranges, size);
+            return Page();
+        }
+        await registry.SetNetworkPoolAsync(endpointId, pool, cancellationToken);
+        Flash.Success(TempData, pool is null
+            ? $"The engine chooses the addresses of new networks on {Connection.Name}."
+            : $"New networks on {Connection.Name} get a /{pool.Size} from {string.Join(", ", pool.Ranges)}.");
+        return RedirectToPage(new { endpointId });
+    }
+
     public async Task<IActionResult> OnPostReenrolAsync(int endpointId, CancellationToken cancellationToken)
     {
         if (!Load(endpointId))
@@ -101,7 +147,6 @@ public sealed class SettingsModel(EngineConnections connections, EndpointRegistr
         {
             foreach (var error in errors)
                 ModelState.AddModelError(error.Field, error.Message);
-            Name = Connection.Name;
             return Page();
         }
         Flash.Success(TempData, $"Created a new install command for {Connection.Name}. The previous certificate no longer works.");
@@ -159,6 +204,12 @@ public sealed class SettingsModel(EngineConnections connections, EndpointRegistr
         if (connections.Get(endpointId) is not { } connection)
             return false;
         Connection = connection;
+        // What the posted form didn't have, from what's saved.
+        var posted = Request.HasFormContentType ? Request.Form : null;
+        if (posted?.ContainsKey(nameof(Name)) != true)
+            Name = connection.Name;
+        if (posted?.ContainsKey(nameof(Ranges)) != true)
+            (Ranges, Size) = (connection.NetworkPool?.RangesText, connection.NetworkPool?.Size ?? NetworkPool.DefaultSize);
         return true;
     }
 }

@@ -180,6 +180,57 @@ public sealed partial class LiveVolumeNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_network_gets_another_subnet_with_its_containers_on_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var third = Random.Shared.Next(0, 254);
+        var edit = $"/endpoints/1/networks/{_name}/edit";
+        await Client.CreateNetworkAsync(new Sockless.Port.Docker.Models.NetworkCreateRequest
+        {
+            Name = _name,
+            Driver = "bridge",
+            Labels = new Dictionary<string, string> { ["test"] = "sockless-port" },
+            Ipam = new() { Config = [new() { Subnet = $"10.198.{third}.0/24" }] },
+        }, ct);
+        var running = await RunAsync("sleep 300", network: _name);
+        var stopped = await RunAsync("true", network: _name);
+        await Client.DisconnectNetworkAsync(_name, running, cancellationToken: ct);
+        await Client.ConnectNetworkAsync(_name, running, new Sockless.Port.Docker.Models.NetworkConnectOptions { Aliases = ["greeter"] }, ct);
+        await Client.StopContainerAsync(stopped, cancellationToken: ct);
+
+        var form = WebUtility.HtmlDecode(await _browser.GetStringAsync(edit, ct));
+        Assert.Contains($"value=\"10.198.{third}.0/24\"", form);
+        Assert.Contains("2 containers on it lose the network for a moment.", form);
+
+        // The engine's own bridge is in the way: refused before anything changes.
+        var bridge = (await Client.InspectNetworkAsync("bridge", ct)).Network.Ipam?.Config?.FirstOrDefault()?.Subnet;
+        if (bridge is not null)
+        {
+            var overlap = await PostAsync(edit, edit, new() { ["Input.Subnet"] = bridge });
+            Assert.Contains("overlaps", await overlap.Content.ReadAsStringAsync(ct));
+        }
+
+        var changed = WebUtility.HtmlDecode(await FollowAsync(await PostAsync(edit, edit, new()
+        {
+            ["Input.Subnet"] = $"10.197.{third}.0/25",
+            ["Input.IpRange"] = $"10.197.{third}.64/26",
+            ["Input.Labels"] = "test=sockless-port\nedited=yes",
+        })));
+        Assert.Contains($"Changed the network {_name}. Its subnet is 10.197.{third}.0/25.", changed);
+
+        var network = (await Client.InspectNetworkAsync(_name, ct)).Network;
+        Assert.Equal($"10.197.{third}.0/25", Assert.Single(network.Ipam!.Config!).Subnet);
+        Assert.Equal("yes", network.Labels!["edited"]);
+        Assert.StartsWith($"10.197.{third}.", network.Containers![running].Ipv4Address, StringComparison.Ordinal);
+        Assert.Contains("greeter", (await Client.InspectContainerAsync(running, ct)).Container.NetworkSettings!.Networks![_name].Aliases!);
+        // The stopped one joins the new network when it starts.
+        await Client.StartContainerAsync(stopped, ct);
+        Assert.Contains(_name, (await Client.InspectContainerAsync(stopped, ct)).Container.NetworkSettings!.Networks!.Keys);
+
+        Assert.Contains("This network can't be edited here.", WebUtility.HtmlDecode(await _browser.GetStringAsync("/endpoints/1/networks/bridge/edit", ct)));
+    }
+
+    [Fact]
     public async Task Create_connect_disconnect_and_remove_a_network_through_the_pages()
     {
         var ct = TestContext.Current.CancellationToken;

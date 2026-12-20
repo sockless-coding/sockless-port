@@ -168,6 +168,7 @@ public sealed class PortDbContext(DbContextOptions<PortDbContext> options) : Ide
             endpoint.Property(e => e.Name).HasMaxLength(64);
             endpoint.HasIndex(e => e.Name).IsUnique();
             endpoint.Property(e => e.Address).HasMaxLength(512);
+            endpoint.Property(e => e.NetworkRanges).HasMaxLength(512);
             endpoint.Property(e => e.CreatedAt).HasConversion(SortableUtc);
             endpoint.Property(e => e.Kind).HasConversion<string>().HasMaxLength(16);
             endpoint.Ignore(e => e.IsLocal);

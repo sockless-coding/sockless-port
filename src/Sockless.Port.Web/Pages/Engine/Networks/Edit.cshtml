@@ -1,0 +1,166 @@
+@page "/endpoints/{endpointId:int}/networks/{networkId}/edit"
+@model Sockless.Port.Web.Pages.Engine.Networks.EditModel
+@{
+    ViewData["Title"] = $"Edit {Model.DisplayName}";
+    var network = Model.Network;
+    var pool = Model.Connection.NetworkPool;
+    var count = Model.Attached.Count;
+    var containers = count == 1 ? "1 container" : $"{count} containers";
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <nav aria-label="Breadcrumb" class="mb-3 font-mono text-xs text-secondary">
+        <a asp-page="/Engine/Networks/Index" asp-route-endpointId="@Model.EndpointId" class="hover:underline">Networks</a>
+        <span class="text-line-accent" aria-hidden="true">/</span>
+        <a asp-page="/Engine/Networks/Detail" asp-route-endpointId="@Model.EndpointId" asp-route-networkId="@Model.NetworkId" class="hover:underline">@Model.DisplayName</a>
+        <span class="text-line-accent" aria-hidden="true">/</span>
+        <span aria-current="page">Edit</span>
+    </nav>
+    <div class="mb-6">
+        <h2 class="page-title break-all">Edit @Model.DisplayName</h2>
+        <p class="mt-1 text-secondary">Change the network's addresses@(Model.Stack is null ? " and settings" : "").</p>
+    </div>
+
+    @if (Model.Client is null)
+    {
+        <partial name="_EndpointStateCallout" model="Model.Connection" />
+    }
+    else if (Model.Error is not null || network is null)
+    {
+        <div class="callout danger" role="alert">
+            <icon name="exclamation-triangle" class="h-5 w-5" />
+            <p>@Model.Error</p>
+        </div>
+    }
+    else if (Model.Problem is not null)
+    {
+        <div class="callout warning" role="status">
+            <icon name="exclamation-triangle" class="h-5 w-5" />
+            <p>This network can't be edited here. @Model.Problem</p>
+        </div>
+    }
+    else
+    {
+        @if (Model.Failure is not null)
+        {
+            <div class="callout danger mb-4" role="alert">
+                <icon name="exclamation-triangle" class="h-5 w-5" />
+                <p>@Model.Failure</p>
+            </div>
+        }
+
+        <div class="callout mb-6">
+            <icon name="information-circle" class="h-5 w-5" />
+            <p>
+                Engines can't change a network, so it's removed and made again under the same name.
+                @if (count > 0)
+                {
+                    <text>Its @containers (@string.Join(", ", Model.Attached.Select(c => c.DisplayName))) keep running, but lose this network for a moment and get new addresses on it. Open connections break.</text>
+                }
+                else
+                {
+                    <text>No container is on it.</text>
+                }
+            </p>
+        </div>
+
+        <form method="post" class="space-y-6" novalidate>
+            <section class="card space-y-4" aria-labelledby="network-addresses">
+                <h3 id="network-addresses" class="section-title">Addresses</h3>
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div class="field">
+                        <label asp-for="Input.Subnet">Subnet</label>
+                        <input asp-for="Input.Subnet" class="font-mono" placeholder="@(pool is null ? "172.30.0.0/24" : $"A free /{pool.Size}")" autocomplete="off" spellcheck="false" aria-describedby="subnet-hint" />
+                        <p class="hint" id="subnet-hint">
+                            @if (pool is null)
+                            {
+                                <text>In CIDR form. It mustn't overlap another network, or addresses the host needs to reach.</text>
+                            }
+                            else
+                            {
+                                <text>Leave empty for a free /@pool.Size from @string.Join(", ", pool.Ranges).</text>
+                            }
+                        </p>
+                        <partial name="_FieldError" model='"Input_Subnet"' />
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Gateway">Gateway</label>
+                        <input asp-for="Input.Gateway" class="font-mono" placeholder="The subnet's first address" autocomplete="off" spellcheck="false" />
+                        <partial name="_FieldError" model='"Input_Gateway"' />
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.IpRange">Container address range</label>
+                        <input asp-for="Input.IpRange" class="font-mono" placeholder="The whole subnet" autocomplete="off" spellcheck="false" aria-describedby="range-hint" />
+                        <p class="hint" id="range-hint">Part of the subnet; the rest stays free for fixed addresses.</p>
+                        <partial name="_FieldError" model='"Input_IpRange"' />
+                    </div>
+                </div>
+                @if (Model.Stack is null || network.EnableIpv6)
+                {
+                    <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        @if (Model.Stack is null)
+                        {
+                            <label class="flex items-center gap-2 md:mt-6"><input asp-for="Input.EnableIpv6" class="accent-accent" /> Enable IPv6</label>
+                        }
+                        <div class="field">
+                            <label asp-for="Input.Ipv6Subnet">IPv6 subnet</label>
+                            <input asp-for="Input.Ipv6Subnet" class="font-mono" placeholder="fd00:30::/64" autocomplete="off" spellcheck="false" />
+                            <partial name="_FieldError" model='"Input_Ipv6Subnet"' />
+                        </div>
+                    </div>
+                }
+            </section>
+
+            @if (Model.Stack is { } stack)
+            {
+                <section class="card space-y-3" aria-labelledby="network-stack">
+                    <h3 id="network-stack" class="section-title">Stack</h3>
+                    @if (Model.StackProblem is null)
+                    {
+                        <label class="flex items-center gap-2">
+                            <input asp-for="UpdateStack" class="accent-accent" />
+                            <span>Also write the addresses into the compose file of <span class="font-mono">@stack</span></span>
+                        </label>
+                        <p class="text-secondary">Without this, the change is lost when the stack is taken down. The network's other settings are in that file.</p>
+                    }
+                    else
+                    {
+                        <p class="text-secondary">
+                            This network belongs to the stack <span class="font-mono">@stack</span>. @Model.StackProblem
+                            Set the same subnet under the network's <span class="font-mono">ipam:</span> there, or the change is lost when the stack is taken down.
+                        </p>
+                    }
+                </section>
+            }
+            else
+            {
+                <section class="card space-y-4" aria-labelledby="network-options">
+                    <h3 id="network-options" class="section-title">Settings</h3>
+                    <label class="flex items-center gap-2"><input asp-for="Input.Internal" class="accent-accent" /> Internal (no route out)</label>
+                    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div class="field">
+                            <label asp-for="Input.Options">Driver options</label>
+                            <textarea asp-for="Input.Options" class="font-mono" rows="4" spellcheck="false" aria-describedby="netopts-hint"
+                                      placeholder="com.docker.network.driver.mtu=1400"></textarea>
+                            <p class="hint" id="netopts-hint">One <span class="font-mono">key=value</span> per line.</p>
+                            <partial name="_FieldError" model='"Input_Options"' />
+                        </div>
+                        <div class="field">
+                            <label asp-for="Input.Labels">Labels</label>
+                            <textarea asp-for="Input.Labels" class="font-mono" rows="4" placeholder="team=infra" spellcheck="false"></textarea>
+                            <partial name="_FieldError" model='"Input_Labels"' />
+                        </div>
+                    </div>
+                </section>
+            }
+
+            <div class="flex justify-end gap-3">
+                <a asp-page="/Engine/Networks/Detail" asp-route-endpointId="@Model.EndpointId" asp-route-networkId="@Model.NetworkId" class="btn-soft">Cancel</a>
+                <button type="submit" class="btn-primary"
+                        data-confirm="Make the network @network.Name again with these settings?@(count > 0 ? $" {containers} on it {(count == 1 ? "loses" : "lose")} the network for a moment." : "")">
+                    Change network
+                </button>
+            </div>
+        </form>
+    }
+</div>

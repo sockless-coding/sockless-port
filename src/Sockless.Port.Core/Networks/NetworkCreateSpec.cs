@@ -146,7 +146,7 @@ public static partial class NetworkCreateSpecBuilder
         }, errors);
     }
 
-    private static IPNetwork? ParseNetwork(List<SpecError> errors, string field, string? text)
+    internal static IPNetwork? ParseNetwork(List<SpecError> errors, string field, string? text)
     {
         text = text?.Trim();
         if (string.IsNullOrEmpty(text))

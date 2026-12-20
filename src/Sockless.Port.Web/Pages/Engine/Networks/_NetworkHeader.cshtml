@@ -57,14 +57,22 @@
 
     @if (network is not null && !network.IsPredefined)
     {
-        <form sp-can="write" method="post" asp-page="/Engine/Networks/Detail" asp-page-handler="Remove"
-              asp-route-endpointId="@Model.EndpointId" asp-route-networkId="@Model.NetworkId">
-            <input type="hidden" name="tab" value="@tab" />
-            <button type="submit" class="btn-soft danger"
-                    data-confirm="Remove network @name?@(Model.Attached.Count > 0 ? " Containers are attached; disconnect them first, or the engine will refuse." : "")">
-                <icon name="trash" class="h-4 w-4" /> Remove network
-            </button>
-        </form>
+        <div sp-can="write" class="flex flex-wrap items-center gap-2">
+            @if (Sockless.Port.Networks.NetworkEdits.KindProblem(network) is null)
+            {
+                <a asp-page="/Engine/Networks/Edit" asp-route-endpointId="@Model.EndpointId" asp-route-networkId="@Model.NetworkId" class="btn-soft">
+                    <icon name="pencil-square" class="h-4 w-4" /> Edit
+                </a>
+            }
+            <form method="post" asp-page="/Engine/Networks/Detail" asp-page-handler="Remove"
+                  asp-route-endpointId="@Model.EndpointId" asp-route-networkId="@Model.NetworkId">
+                <input type="hidden" name="tab" value="@tab" />
+                <button type="submit" class="btn-soft danger"
+                        data-confirm="Remove network @name?@(Model.Attached.Count > 0 ? " Containers are attached; disconnect them first, or the engine will refuse." : "")">
+                    <icon name="trash" class="h-4 w-4" /> Remove network
+                </button>
+            </form>
+        </div>
     }
 </div>
 

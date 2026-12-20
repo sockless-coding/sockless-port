@@ -49,7 +49,11 @@ public sealed partial class EndpointRegistry(
     internal async Task RegisterAllAsync(PortDbContext db, CancellationToken cancellationToken)
     {
         foreach (var endpoint in await db.Endpoints.AsNoTracking().OrderBy(e => e.Id).ToListAsync(cancellationToken))
-            connections.Add(ToConnection(endpoint));
+        {
+            var connection = ToConnection(endpoint);
+            connection.SetNetworkPool(Networks.NetworkPool.Parse(endpoint.NetworkRanges, endpoint.NetworkSize ?? Networks.NetworkPool.DefaultSize).Pool);
+            connections.Add(connection);
+        }
     }
 
     private EngineConnection ToConnection(EngineEndpoint endpoint)
@@ -167,6 +171,20 @@ public sealed partial class EndpointRegistry(
             connections.Touch(connection);
         }
         return [];
+    }
+
+    /// <summary>Sets where the endpoint's new networks get their subnets. Existing networks keep theirs.</summary>
+    /// <param name="pool">Null to let the engine choose.</param>
+    public async Task SetNetworkPoolAsync(int id, Networks.NetworkPool? pool, CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortDbContext>();
+        var endpoint = await db.Endpoints.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
+                       ?? throw new KeyNotFoundException($"Endpoint {id} doesn't exist.");
+        endpoint.NetworkRanges = pool?.RangesText;
+        endpoint.NetworkSize = pool?.Size;
+        await db.SaveChangesAsync(cancellationToken);
+        connections.Get(id)?.SetNetworkPool(pool);
     }
 
     /// <summary>

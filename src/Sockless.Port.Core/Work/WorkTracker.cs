@@ -24,6 +24,9 @@ public enum WorkKind
 
     /// <summary>A volume's snapshot, backup or restore; the subject is the volume.</summary>
     VolumeData,
+
+    /// <summary>A network made again with other settings; the subject is its name.</summary>
+    Network,
 }
 
 /// <summary>Where a piece of work is. Switch on it exhaustively.</summary>

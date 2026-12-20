@@ -23,7 +23,7 @@ public sealed record StackJobOptions(bool RemoveVolumes = false, bool Down = tru
 /// last one ended.
 /// </summary>
 public sealed class StackJobs(ComposeCli compose, DockerCli docker, StackStore store, SwarmServices services, StackGit git, TimeProvider time,
-    ILogger<StackJobs> logger, Work.WorkTracker? work = null, Notifications.Alerts? alerts = null) : IDisposable
+    ILogger<StackJobs> logger, Networks.NetworkSubnets? subnets = null, Work.WorkTracker? work = null, Notifications.Alerts? alerts = null) : IDisposable
 {
     public const int MaxRunningPerEndpoint = 4;
 
@@ -366,8 +366,21 @@ public sealed class StackJobs(ComposeCli compose, DockerCli docker, StackStore s
             var tool = await compose.FindAsync(job.Token);
             foreach (var step in Steps(operation, options))
             {
+                StackSubnetPlan? plan = null;
+                try
+                {
+                    if (step[0] == "up" && directory is not null && subnets is not null)
+                        plan = await StackSubnets.PlanAsync(compose, subnets, connection, name, directory, source, job.Token);
+                }
+                catch (Exception ex) when (ex is Networks.SubnetsExhaustedException or DockerApiException or HttpRequestException)
+                {
+                    return new StackJobFailed(EngineErrors.Sentence(ex.Message), []);
+                }
+                using var chosen = plan;
+                foreach (var line in plan?.Lines ?? [])
+                    job.AppendLine(line);
                 job.AppendLine($"$ {tool.DisplayName} {string.Join(' ', step)}");
-                var result = await compose.RunAsync(new ComposeRequest(name, step, connection.Address, directory, source), job.AppendLine, job.Token);
+                var result = await compose.RunAsync(new ComposeRequest(name, step, connection.Address, directory, source, plan?.Override), job.AppendLine, job.Token);
                 if (!result.Succeeded)
                     return Failure($"docker compose {step[0]}", result);
             }

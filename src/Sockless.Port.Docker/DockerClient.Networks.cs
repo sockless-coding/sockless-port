@@ -99,6 +99,11 @@ public sealed partial class DockerClient
     public Task<NetworkCreateResponse> CreateNetworkAsync(NetworkCreateRequest request, CancellationToken cancellationToken = default) =>
         SendAsync(HttpMethod.Post, "/networks/create", JsonContent.Create(request, Json.NetworkCreateRequest), Json.NetworkCreateResponse, cancellationToken);
 
+    /// <summary>Creates a network from a raw create body (made from another's inspect).</summary>
+    public Task<NetworkCreateResponse> CreateNetworkFromJsonAsync(JsonObject body, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Post, "/networks/create", new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), Json.NetworkCreateResponse,
+            cancellationToken);
+
     /// <summary>Removes a network. The engine refuses while containers are connected, and always for built-in networks.</summary>
     public Task RemoveNetworkAsync(string idOrName, CancellationToken cancellationToken = default) =>
         SendAsync(HttpMethod.Delete, $"/networks/{Escape(idOrName)}", content: null, cancellationToken);

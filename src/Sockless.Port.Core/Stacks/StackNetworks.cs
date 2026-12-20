@@ -35,7 +35,8 @@ public sealed class StackNetworks(StackStore store, StackJobs jobs, StackValidat
         return new StackNetworkLink(stack, service, await ProblemAsync(endpointId, stack, cancellationToken));
     }
 
-    private async Task<string?> ProblemAsync(int endpointId, string stack, CancellationToken cancellationToken)
+    /// <summary>Why the stack's compose file can't be changed here; null when it can.</summary>
+    internal async Task<string?> ProblemAsync(int endpointId, string stack, CancellationToken cancellationToken)
     {
         if (StackNames.Problem(stack) is not null
             || await store.GetAsync(endpointId, stack, cancellationToken) is not { Kind: StackKind.Compose } definition
@@ -85,20 +86,41 @@ public sealed class StackNetworks(StackStore store, StackJobs jobs, StackValidat
         }
 
         var (stack, service, _) = link;
+        return await ChangeFileAsync(connection, stack, compose => edit(compose, link),
+            async () =>
+            {
+                await apply(link);
+                return true;
+            },
+            $"Changed {service} in the compose file of {stack} too. Deploy {stack} to apply the file to every container of {service}.", cancellationToken);
+    }
+
+    /// <summary>
+    /// Changes the stack's file together with the engine: the new file is made and checked, then
+    /// <paramref name="apply"/> asks the engine, and the file is saved if that says it succeeded.
+    /// </summary>
+    /// <param name="done">The note when the file was saved.</param>
+    /// <exception cref="ComposeEditException">The file can't follow. Nothing was changed.</exception>
+    internal async Task<NetworkChange> ChangeFileAsync(EngineConnection connection, string stack, Func<string, string> edit, Func<Task<bool>> apply, string done,
+        CancellationToken cancellationToken)
+    {
+        if (await ProblemAsync(connection.Id, stack, cancellationToken) is { } problem)
+            throw new ComposeEditException(problem);
         if (jobs.IsBusy(connection.Id, stack))
             throw new ComposeEditException($"Something is running on {stack}. Wait for it to finish.");
         var original = await store.Files.ReadAsync(connection.Id, stack, cancellationToken)
                        ?? throw new ComposeEditException($"The files of {stack} are missing.");
-        var compose = edit(original.Compose, link);
+        var compose = edit(original.Compose);
         if (compose == original.Compose)
         {
-            await apply(link);
+            await apply();
             return new NetworkChange($"The compose file of {stack} said so already.");
         }
         var content = original with { Compose = compose };
         await CheckAsync(connection, stack, content, cancellationToken);
 
-        await apply(link);
+        if (!await apply())
+            return new NetworkChange(null);
 
         // The engine has the change from here on, so a closed browser doesn't stop the file from following.
         try
@@ -112,7 +134,7 @@ public sealed class StackNetworks(StackStore store, StackJobs jobs, StackValidat
         {
             return new NetworkChange(null, $"The compose file of {stack} couldn't be saved: {EngineErrors.Sentence(ex.Message)}");
         }
-        return new NetworkChange($"Changed {service} in the compose file of {stack} too. Deploy {stack} to apply the file to every container of {service}.");
+        return new NetworkChange(done);
     }
 
     private async Task CheckAsync(EngineConnection connection, string stack, StackContent content, CancellationToken cancellationToken)

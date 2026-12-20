@@ -41,6 +41,59 @@
     </form>
 </section>
 
+<section class="card mt-6" aria-labelledby="networks">
+    <h3 id="networks" class="section-title">Addresses of new networks</h3>
+    <p class="mb-4 max-w-3xl text-secondary">
+        Without a subnet of their own, networks get one the engine picks: on Docker mostly a /16 (65,533 containers) out of ranges that may clash with yours.
+        Set ranges here, and bridge networks made through Sockless Port get small subnets from them: those of the create form, and those of Compose stacks
+        whose file sets no addresses. Existing networks keep theirs; change them with <em>Edit</em> on the network's page.
+    </p>
+    <form method="post" asp-page-handler="Networks" asp-route-endpointId="@connection.Id" class="space-y-4" novalidate>
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div class="field">
+                <label asp-for="Ranges">Address ranges</label>
+                <textarea asp-for="Ranges" class="font-mono" rows="3" placeholder="10.200.0.0/16" spellcheck="false" aria-describedby="ranges-hint"></textarea>
+                <p class="hint" id="ranges-hint">Private IPv4 ranges in CIDR form, one per line, that neither your LAN nor a VPN uses. Empty: the engine chooses.</p>
+                <partial name="_FieldError" model='"Ranges"' />
+            </div>
+            <div class="field">
+                <label asp-for="Size">Size of each network</label>
+                <select asp-for="Size" aria-describedby="size-hint">
+                    @foreach (var size in SettingsModel.Sizes(Model.Size))
+                    {
+                        <option value="@size" selected="@(size == Model.Size)">/@size: up to @Sockless.Port.Networks.NetworkPool.Containers(size).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) containers</option>
+                    }
+                </select>
+                <p class="hint" id="size-hint">
+                    @if (connection.NetworkPool is { } pool)
+                    {
+                        <text>The saved ranges hold @pool.Networks.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) networks of /@pool.Size.</text>
+                    }
+                    else
+                    {
+                        <text>A /24 is plenty for most stacks.</text>
+                    }
+                </p>
+                <partial name="_FieldError" model='"Size"' />
+            </div>
+        </div>
+        <button type="submit" class="btn-soft secondary">Save</button>
+    </form>
+    @if (Model.DaemonJson is { } daemon)
+    {
+        <div class="mt-6 border-t border-line pt-4">
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-3">
+                <p class="max-w-3xl text-secondary">
+                    Networks made outside Sockless Port (the Docker CLI, other tools) still get the engine's. To change those too, add this to
+                    <span class="font-mono">/etc/docker/daemon.json</span> on the host and restart Docker, which can interrupt its containers.
+                </p>
+                <button type="button" class="btn-soft" data-copy="#daemon-json">Copy</button>
+            </div>
+            <pre id="daemon-json" class="code-block">@daemon</pre>
+        </div>
+    }
+</section>
+
 @if (connection.IsAgent)
 {
     @if (connection.Agent?.Thumbprint is not null)

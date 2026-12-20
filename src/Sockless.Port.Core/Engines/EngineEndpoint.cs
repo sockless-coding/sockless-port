@@ -28,6 +28,12 @@ public sealed class EngineEndpoint
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    /// <summary>The address ranges new networks get their subnets from, one CIDR per line; null to let the engine choose.</summary>
+    public string? NetworkRanges { get; set; }
+
+    /// <summary>The prefix length of those subnets.</summary>
+    public int? NetworkSize { get; set; }
+
     // ---------------------------------------------------------------- agent
 
     /// <summary>The certificate issued to the agent; the server accepts only this one.</summary>

@@ -20,6 +20,7 @@ public sealed class VolumeNetworkPagesTests : IDisposable
     [InlineData("/endpoints/1/networks/create")]
     [InlineData("/endpoints/1/networks/backend")]
     [InlineData("/endpoints/1/networks/backend/inspect")]
+    [InlineData("/endpoints/1/networks/backend/edit")]
     public async Task Pages_render_the_offline_explanation(string path)
     {
         var browser = await _factory.CreateSignedInBrowserAsync();
@@ -135,6 +136,54 @@ public sealed class VolumeNetworkPagesTests : IDisposable
         Assert.Contains("Valid YAML.", page);
         Assert.Contains("web: {}</textarea>", page);
         Assert.Contains("data-code-editor=\"yaml\"", page);
+    }
+
+    [Fact]
+    public async Task An_edit_while_offline_changes_nothing()
+    {
+        var browser = await _factory.CreateSignedInBrowserAsync();
+        await _factory.WaitForStateAsync<Sockless.Port.Engines.EndpointOffline>();
+        var csrf = await PortFactory.GetAntiforgeryTokenAsync(browser, "/registries");
+
+        var post = await browser.PostAsync("/endpoints/1/networks/backend/edit", PortFactory.Form(csrf, new() { ["Input.Subnet"] = "10.200.0.0/24" }),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+        Assert.Contains("The engine is offline", await post.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("Networks: edit", await browser.GetStringAsync("/audit", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Address_ranges_of_new_networks_are_set_in_the_endpoints_settings()
+    {
+        const string settings = "/endpoints/1/settings";
+        var ct = TestContext.Current.CancellationToken;
+        var browser = await _factory.CreateSignedInBrowserAsync();
+        var csrf = await PortFactory.GetAntiforgeryTokenAsync(browser, settings);
+        async Task<HttpResponseMessage> SaveAsync(string ranges, string size) =>
+            await browser.PostAsync($"{settings}?handler=Networks", PortFactory.Form(csrf, new() { ["Ranges"] = ranges, ["Size"] = size }), ct);
+
+        var wrong = await SaveAsync("10.200.0.1/16", "24");
+        Assert.Equal(HttpStatusCode.OK, wrong.StatusCode);
+        var html = WebUtility.HtmlDecode(await wrong.Content.ReadAsStringAsync(ct));
+        Assert.Contains("Use the network's first address: 10.200.0.0/16.", html);
+        Assert.Contains("10.200.0.1/16</textarea>", html);
+        Assert.Contains("value=\"local\"", html);
+        Assert.Null(_factory.LocalEndpoint.NetworkPool);
+
+        var saved = await SaveAsync("10.200.0.0/16\r\n10.201.0.0/16", "25");
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal("10.200.0.0/16\n10.201.0.0/16", _factory.LocalEndpoint.NetworkPool!.RangesText);
+        html = WebUtility.HtmlDecode(await browser.GetStringAsync(settings, ct));
+        Assert.Contains("New networks on local get a /25 from 10.200.0.0/16, 10.201.0.0/16.", html);
+        Assert.Contains("{ \"base\": \"10.201.0.0/16\", \"size\": 25 }\n", html.ReplaceLineEndings("\n"));
+
+        // Renaming, a form of its own, leaves them alone.
+        await browser.PostAsync($"{settings}?handler=Rename", PortFactory.Form(csrf, new() { ["Name"] = "main" }), ct);
+        Assert.NotNull(_factory.LocalEndpoint.NetworkPool);
+
+        await SaveAsync("", "24");
+        Assert.Null(_factory.LocalEndpoint.NetworkPool);
     }
 
     [Fact]
