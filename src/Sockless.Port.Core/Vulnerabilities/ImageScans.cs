@@ -138,6 +138,22 @@ public sealed partial class ImageScans(TrivyCli trivy, IServiceScopeFactory scop
         return new ScanResult(summary, findings);
     }
 
+    /// <summary>
+    /// Every stored scan with the findings something can be done about: there's a fix, and nobody accepted
+    /// the risk. The counts are of all open findings. For other programs, which know the images by their ID.
+    /// </summary>
+    public async Task<IReadOnlyList<(string? ImageName, ScanResult Scan)>> OpenAsync(CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortDbContext>();
+        var scans = await db.ImageScans.AsNoTracking().Select(s => new { s.Id, s.ImageId, s.ImageName }).ToListAsync(cancellationToken);
+        var summaries = await SummariesAsync(scans.Select(s => s.ImageId), cancellationToken);
+        var risks = await ActiveRisksAsync(db, cancellationToken);
+        var fixable = (await db.ImageFindings.AsNoTracking().Where(f => f.FixedVersion != null && f.FixedVersion != "").ToListAsync(cancellationToken)).ToLookup(f => f.ScanId);
+        return [.. scans.Where(s => summaries.ContainsKey(s.ImageId)).OrderBy(s => s.ImageId, StringComparer.Ordinal).Select(s => (s.ImageName, new ScanResult(summaries[s.ImageId],
+            TrivyReport.Sort(fixable[s.Id].Where(f => !risks.Any(r => r.Covers(s.ImageId, new RiskKey(f.VulnerabilityId, f.Package, f.Target)))).Select(f => f.ToFinding())))))];
+    }
+
     /// <summary>Accepted risks that haven't expired. Expiry is compared in memory: dates are stored as strings.</summary>
     private async Task<List<AcceptedRisk>> ActiveRisksAsync(PortDbContext db, CancellationToken cancellationToken)
     {
