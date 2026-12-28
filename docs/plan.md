@@ -606,6 +606,15 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Tests:** ranges, picking and reserving, the file in every form, the order of calls and putting back against an engine in memory, the pages; end to end on Docker 29.10 and rootful Podman 6.2 (`LiveVolumeNetworkTests`, `LiveStackTests`).
 - **Not built:** renaming a network or changing its driver, moving fixed addresses along to the new subnet, several networks at once, IPv6 ranges, pools for swarm overlay networks (set at `docker swarm init`), and keeping a MAC address that was set by hand.
 
+### Phase 30: Inventory for other programs
+
+- Let another program, first of all Sockless Nexus, read which containers run where, without a session.
+
+**Status: done.** Notes:
+- **API** (`Infrastructure/InventoryApi`): `GET /api/inventory` lists every endpoint with its containers. An endpoint that is offline or doesn't answer is listed with a `problem`, so "not read" is never mistaken for "nothing there". Read through `EndpointReads`, like the lists across endpoints.
+- **Tokens** (`Access/InventoryTokens`, `/settings/programs`, administrators): prefix `spi_`, separate from a stack's tokens, which belong to one stack and may start things.
+- **Not built:** swarm services and the ports they publish on every node (containers of a service are listed with its name), pods, images' update and vulnerability status.
+
 ## Risks and notes
 
 - **Socket access is root on the host.** This is documented clearly. The server and agent run as non-root users in the docker group; a read-only socket mode (via a proxy) is an option for viewer-only setups.

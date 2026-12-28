@@ -131,6 +131,7 @@ public sealed class AccessTests : IDisposable
     [InlineData("/users/create")]
     [InlineData("/audit")]
     [InlineData("/settings")]
+    [InlineData("/settings/programs")]
     [InlineData("/registries")]
     [InlineData("/endpoints/add")]
     [InlineData("/endpoints/1/settings")]

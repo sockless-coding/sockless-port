@@ -122,6 +122,13 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0,
         }));
+    options.AddPolicy(InventoryApi.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = InventoryApi.PerMinute,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
     options.AddPolicy(AgentTunnelEndpoint.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
         {
@@ -185,6 +192,7 @@ app.MapRazorPages().WithStaticAssets();
 app.MapHub<EngineHub>(EngineHub.Path);
 app.MapGitHooks();
 app.MapStackApi();
+app.MapInventoryApi();
 app.MapAgentTunnels();
 app.MapHealthChecks("/healthz").AllowAnonymous().DisableHttpMetrics();
 
