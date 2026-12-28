@@ -140,6 +140,16 @@ curl -H "Authorization: Bearer spt_…" -X POST https://port.example.com/api/sta
 
 [Sockless Gate](https://github.com/sockless-coding/sockless-gate) uses this to update the containers it runs in.
 
+#### Inventory for other programs
+
+Another program can read which containers run on every endpoint. Create a token under **Settings > Programs** (administrators); it's shown once and can't change anything.
+
+```sh
+curl -H "Authorization: Bearer spi_…" https://port.example.com/api/inventory
+```
+
+The answer has each container's name, image, state, stack, published ports and network addresses, but no environment variables, labels, commands or mounts. An endpoint that can't be read is listed with the reason. [Sockless Nexus](https://github.com/sockless-coding/sockless-nexus) uses this to show what runs behind each exposed site. It only connects over [HTTPS](#https).
+
 ### Templates
 
 **Templates** in the sidebar (operators) lists ready-made apps. Choosing one asks for its settings, ports and storage, shows the files it makes and points out settings that reach into the host (privileged mode, the engine's socket, the host's network). Saving creates an ordinary stack that isn't deployed yet: it opens in the stack's review, where you check the files and deploy.

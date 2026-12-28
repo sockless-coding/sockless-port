@@ -120,6 +120,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Swarm.SwarmServices>();
         services.AddSingleton<StackStore>();
         services.AddSingleton<StackTokens>();
+        services.AddSingleton<InventoryTokens>();
         services.AddSingleton<StackValidator>();
         services.AddSingleton<GitCli>();
         services.AddSingleton<StackGit>();

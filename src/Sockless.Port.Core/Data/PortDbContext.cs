@@ -28,6 +28,8 @@ public sealed class PortDbContext(DbContextOptions<PortDbContext> options) : Ide
 
     public DbSet<StackToken> StackTokens => Set<StackToken>();
 
+    public DbSet<InventoryToken> InventoryTokens => Set<InventoryToken>();
+
     public DbSet<EndpointGrant> EndpointGrants => Set<EndpointGrant>();
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -242,6 +244,18 @@ public sealed class PortDbContext(DbContextOptions<PortDbContext> options) : Ide
             token.HasIndex(t => new { t.StackId, t.Name }).IsUnique();
             token.Property(t => t.Hash).HasMaxLength(64);
             // Calls find their stack by it.
+            token.HasIndex(t => t.Hash).IsUnique();
+            token.Property(t => t.CreatedBy).HasMaxLength(256);
+            token.Property(t => t.CreatedAt).HasConversion(SortableUtc);
+            token.Property(t => t.LastUsedAt).HasConversion(SortableUtc);
+        });
+
+        builder.Entity<InventoryToken>(token =>
+        {
+            token.ToTable("InventoryTokens");
+            token.Property(t => t.Name).HasMaxLength(InventoryToken.MaxName);
+            token.HasIndex(t => t.Name).IsUnique();
+            token.Property(t => t.Hash).HasMaxLength(64);
             token.HasIndex(t => t.Hash).IsUnique();
             token.Property(t => t.CreatedBy).HasMaxLength(256);
             token.Property(t => t.CreatedAt).HasConversion(SortableUtc);
