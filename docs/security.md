@@ -100,7 +100,7 @@ Other programs can use `/api/stack` with a token made on a managed stack's *API*
 
 ## Inventory API
 
-Other programs can read `GET /api/inventory` with a token an administrator made under *Settings > Programs*. A token is 256 random bits, shown once and stored as a SHA-256 hash. It covers every endpoint and can only read: container names, images, state, stacks, published ports and network addresses. Environment variables, labels, commands and mounts are left out because they can hold secrets. It's still a map of what runs where, so give each program its own token and remove it when it's no longer used. Refused calls are audited, and calls are limited to 20 a minute per address. A token keeps working when the person who made it loses their role. Send it over HTTPS, or only on a network you trust.
+Other programs can read `GET /api/inventory` with a token an administrator made under *Settings > Programs*. A token is 256 random bits, shown once and stored as a SHA-256 hash. It covers every endpoint and can only read: container names, images, state, stacks, published ports and network addresses. Environment variables, labels, commands and mounts are left out because they can hold secrets. The same token reads `GET /api/inventory/images`: which known vulnerabilities the scans found in the images. It's still a map of what runs where, so give each program its own token and remove it when it's no longer used. Refused calls are audited, and calls are limited to 20 a minute per address. A token keeps working when the person who made it loses their role. Send it over HTTPS, or only on a network you trust.
 
 ## Notifications
 

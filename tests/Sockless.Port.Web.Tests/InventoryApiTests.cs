@@ -6,8 +6,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Sockless.Port.Access;
 using Sockless.Port.Audit;
 using Sockless.Port.Containers;
+using Sockless.Port.Data;
 using Sockless.Port.Docker.Models;
 using Sockless.Port.Engines;
+using Sockless.Port.Vulnerabilities;
 using Sockless.Port.Web.Infrastructure;
 
 namespace Sockless.Port.Web.Tests;
@@ -71,6 +73,34 @@ public sealed partial class InventoryApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Scans_are_listed_with_what_can_be_fixed_and_was_not_accepted()
+    {
+        var browser = await _factory.CreateSignedInBrowserAsync();
+        var token = TokenPattern().Match(await (await PostAsync(browser, "Create", new() { ["Name"] = "Nexus" })).Content.ReadAsStringAsync(Ct)).Value;
+        const string imageId = "sha256:0000000000000000000000000000000000000000000000000000000000000001";
+        static ImageFinding Finding(string id, Severity severity, string? fixedIn) => new() { VulnerabilityId = id, Package = "openssl", InstalledVersion = "3.0.1", FixedVersion = fixedIn, Severity = severity };
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PortDbContext>();
+            db.ImageScans.Add(new ImageScan
+            {
+                ImageId = imageId, ImageName = "example/shop:2", ScannedAt = DateTimeOffset.UtcNow, ScannerVersion = "0", Os = "debian 12", Critical = 1, High = 2, Low = 1, Fixable = 3,
+                Findings = [Finding("CVE-2026-0001", Severity.High, "3.0.2"), Finding("CVE-2026-0002", Severity.Critical, "3.0.3"), Finding("CVE-2026-0003", Severity.Low, null), Finding("CVE-2026-0004", Severity.High, "3.0.4")],
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+        await _factory.Services.GetRequiredService<AcceptedRisks>().AcceptAsync(new(imageId, null, new RiskKey("CVE-2026-0004", "openssl", null), false, 0, "Not used"), "admin", Ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await CallAsync(null, InventoryApi.ImagesPath)).StatusCode);
+        var answer = await CallAsync(token, InventoryApi.ImagesPath);
+        Assert.Contains("no-store", answer.Headers.CacheControl?.ToString());
+        var image = Assert.Single(JsonDocument.Parse(await answer.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("scans").EnumerateArray());
+        Assert.Equal((imageId, "example/shop:2", 1, 1, 1, 2, 1), (image.GetProperty("id").GetString(), image.GetProperty("name").GetString(), image.GetProperty("critical").GetInt32(),
+            image.GetProperty("high").GetInt32(), image.GetProperty("low").GetInt32(), image.GetProperty("fixable").GetInt32(), image.GetProperty("accepted").GetInt32()));
+        Assert.Equal(["CVE-2026-0002 Critical 3.0.3", "CVE-2026-0001 High 3.0.2"], image.GetProperty("findings").EnumerateArray().Select(f => $"{f.GetProperty("id")} {f.GetProperty("severity")} {f.GetProperty("fixed")}"));
+    }
+
+    [Fact]
     public async Task Without_a_valid_token_nothing_is_answered_and_it_is_audited()
     {
         await _factory.CreateSignedInBrowserAsync();
@@ -109,7 +139,7 @@ public sealed partial class InventoryApiTests : IDisposable
         [
             new ContainerSummary
             {
-                Id = new string('b', 64), Names = ["/shop-web-1"], Image = "example/shop:2", State = "running", Status = "Up 2 hours (unhealthy)", Command = "serve --key made-up",
+                Id = new string('b', 64), Names = ["/shop-web-1"], Image = "example/shop:2", ImageId = "sha256:e", State = "running", Status = "Up 2 hours (unhealthy)", Command = "serve --key made-up",
                 Labels = new Dictionary<string, string> { [ContainerLabels.ComposeProject] = "shop", [ContainerLabels.ComposeService] = "web", ["app.key"] = "made-up" },
                 Ports = [new() { Ip = "0.0.0.0", PublicPort = 8080, PrivatePort = 80, Type = "tcp" }, new() { Ip = "::", PublicPort = 8080, PrivatePort = 80, Type = "tcp" }, new() { Ip = "127.0.0.1", PublicPort = 9000, PrivatePort = 9000, Type = "tcp" }, new() { PrivatePort = 443, Type = "tcp" }],
                 NetworkSettings = new() { Networks = new Dictionary<string, EndpointSettings> { ["shop_default"] = new() { IpAddress = "192.0.2.20" }, ["apps"] = new() { IpAddress = "" } } },
@@ -126,6 +156,7 @@ public sealed partial class InventoryApiTests : IDisposable
         Assert.Equal([new(null, 8080, 80, "tcp"), new("127.0.0.1", 9000, 9000, "tcp")], web.Ports);
         Assert.Equal([new("apps", null), new("shop_default", "192.0.2.20")], web.Networks);
         Assert.Equal("container:vpn", described[1].NetworkMode);
+        Assert.Equal(["sha256:e", null, null], described.Select(c => c.ImageId));
         Assert.DoesNotContain("made-up", JsonSerializer.Serialize(described));
     }
 

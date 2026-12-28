@@ -613,7 +613,8 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 **Status: done.** Notes:
 - **API** (`Infrastructure/InventoryApi`): `GET /api/inventory` lists every endpoint with its containers. An endpoint that is offline or doesn't answer is listed with a `problem`, so "not read" is never mistaken for "nothing there". Read through `EndpointReads`, like the lists across endpoints.
 - **Tokens** (`Access/InventoryTokens`, `/settings/programs`, administrators): prefix `spi_`, separate from a stack's tokens, which belong to one stack and may start things.
-- **Not built:** swarm services and the ports they publish on every node (containers of a service are listed with its name), pods, images' update and vulnerability status.
+- **Not built:** swarm services and the ports they publish on every node (containers of a service are listed with its name), pods, images' update status.
+- **Scans, added later:** `GET /api/inventory/images` lists what Trivy found per image: counts of open findings, and the findings that have a fix. Accepted risks are left out. It reads the stored scans and asks no engine; containers name their image by `imageId`.
 
 ## Risks and notes
 

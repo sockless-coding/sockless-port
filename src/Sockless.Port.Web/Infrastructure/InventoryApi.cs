@@ -4,6 +4,7 @@ using Sockless.Port.Containers;
 using Sockless.Port.Docker;
 using Sockless.Port.Docker.Models;
 using Sockless.Port.Engines;
+using Sockless.Port.Vulnerabilities;
 
 namespace Sockless.Port.Web.Infrastructure;
 
@@ -11,10 +12,12 @@ namespace Sockless.Port.Web.Infrastructure;
 /// The list of endpoints and their containers for other programs, such as Sockless Nexus:
 /// <c>GET /api/inventory</c>, with a token an administrator made. It reads only. Environment
 /// variables, labels, commands and mounts are left out, because they can hold secrets.
+/// <c>GET /api/inventory/images</c> has what the scans of images found.
 /// </summary>
 public static class InventoryApi
 {
     public const string Path = "/api/inventory";
+    public const string ImagesPath = "/api/inventory/images";
     public const string RateLimitPolicy = "inventory-api";
 
     /// <summary>Calls per client address per minute. Each one asks every engine.</summary>
@@ -26,9 +29,10 @@ public static class InventoryApi
     /// <param name="Problem">Why its containers aren't known, or null. An empty list only means "none" when this is null.</param>
     public sealed record Endpoint(int Id, string Name, string? Address, string? Engine, string? Problem, IReadOnlyList<Container> Containers);
 
+    /// <param name="ImageId">Finds the image's scan in <see cref="Images"/>. <c>sha256:…</c></param>
     /// <param name="NetworkMode">For example <c>host</c>, or <c>container:vpn</c> when it uses another container's network.</param>
     public sealed record Container(string Id, string Name, string? Image, string? State, bool Unhealthy, string? Stack, string? Service, string? NetworkMode,
-        IReadOnlyList<Port> Ports, IReadOnlyList<Network> Networks);
+        IReadOnlyList<Port> Ports, IReadOnlyList<Network> Networks, string? ImageId = null);
 
     /// <summary>A published port.</summary>
     /// <param name="Ip">The address it listens on; null for every address.</param>
@@ -36,10 +40,23 @@ public static class InventoryApi
 
     public sealed record Network(string Name, string? Ip);
 
-    public static void MapInventoryApi(this IEndpointRouteBuilder app) =>
-        app.MapGet(Path, GetAsync).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
+    public sealed record Images(IReadOnlyList<Image> Scans);
 
-    private static async Task<IResult> GetAsync(HttpContext context, EngineConnections connections, InventoryTokens tokens, AuditLog audit)
+    /// <summary>An image that was scanned. The counts leave out findings whose risk was accepted.</summary>
+    /// <param name="Findings">Only those with a fix, worst first.</param>
+    public sealed record Image(string Id, string? Name, DateTimeOffset ScannedAt, DateTimeOffset? DatabaseUpdatedAt, string? Os, bool OsEndOfLife,
+        int Critical, int High, int Medium, int Low, int Unknown, int Fixable, int Accepted, IReadOnlyList<Finding> Findings);
+
+    public sealed record Finding(string Id, string Package, string? Installed, string? Fixed, string Severity, string? Title);
+
+    public static void MapInventoryApi(this IEndpointRouteBuilder app)
+    {
+        app.MapGet(Path, GetAsync).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
+        app.MapGet(ImagesPath, GetImagesAsync).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
+    }
+
+    /// <returns>The refusal; null when the call may be answered.</returns>
+    private static async Task<IResult?> RefuseAsync(HttpContext context, InventoryTokens tokens, AuditLog audit)
     {
         const string scheme = "Bearer ";
         var header = context.Request.Headers.Authorization.ToString();
@@ -51,6 +68,28 @@ public static class InventoryApi
         }
 
         context.Response.Headers.CacheControl = "no-store";
+        return null;
+    }
+
+    private static async Task<IResult> GetImagesAsync(HttpContext context, ImageScans scans, InventoryTokens tokens, AuditLog audit)
+    {
+        if (await RefuseAsync(context, tokens, audit) is { } refused)
+            return refused;
+        return Results.Json(new Images([.. (await scans.OpenAsync(context.RequestAborted)).Select(s => Describe(s.ImageName, s.Scan))]));
+    }
+
+    private static Image Describe(string? name, ScanResult scan)
+    {
+        var (summary, counts) = (scan.Summary, scan.Summary.Counts);
+        return new(summary.ImageId, name, summary.ScannedAt, summary.DatabaseUpdatedAt, summary.Os, summary.OsEndOfLife,
+            counts.Critical, counts.High, counts.Medium, counts.Low, counts.Unknown, counts.Fixable, summary.Accepted,
+            [.. scan.Findings.Select(f => new Finding(f.Id, f.Package, f.InstalledVersion, f.FixedVersion, f.Severity.ToString(), f.Title))]);
+    }
+
+    private static async Task<IResult> GetAsync(HttpContext context, EngineConnections connections, InventoryTokens tokens, AuditLog audit)
+    {
+        if (await RefuseAsync(context, tokens, audit) is { } refused)
+            return refused;
         var reads = await EndpointReads.ReadAsync(connections.All, (_, client, ct) => client!.ListContainersAsync(all: true, ct), context.RequestAborted);
         return Results.Json(new Inventory([.. reads.Select(read => new Endpoint(read.Connection.Id, read.Connection.Name,
             (read.Connection.Address as TcpAddress)?.Host, read.Connection.Engine?.DisplayName, read.Problem?.Reason, Describe(read.Value ?? [])))]));
@@ -64,7 +103,8 @@ public static class InventoryApi
             Ports(c),
             [.. (c.NetworkSettings?.Networks ?? new Dictionary<string, EndpointSettings>())
                 .OrderBy(n => n.Key, StringComparer.Ordinal)
-                .Select(n => new Network(n.Key, string.IsNullOrEmpty(n.Value.IpAddress) ? null : n.Value.IpAddress))]))
+                .Select(n => new Network(n.Key, string.IsNullOrEmpty(n.Value.IpAddress) ? null : n.Value.IpAddress))],
+            string.IsNullOrEmpty(c.ImageId) ? null : ImageScans.Normalize(c.ImageId)))
             .OrderBy(c => c.Name, StringComparer.Ordinal)];
 
     /// <summary>An engine lists a port for every address twice, for IPv4 and IPv6.</summary>

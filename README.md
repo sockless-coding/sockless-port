@@ -148,7 +148,7 @@ Another program can read which containers run on every endpoint. Create a token 
 curl -H "Authorization: Bearer spi_…" https://port.example.com/api/inventory
 ```
 
-The answer has each container's name, image, state, stack, published ports and network addresses, but no environment variables, labels, commands or mounts. An endpoint that can't be read is listed with the reason. [Sockless Nexus](https://github.com/sockless-coding/sockless-nexus) uses this to show what runs behind each exposed site. It only connects over [HTTPS](#https).
+The answer has each container's name, image, state, stack, published ports and network addresses, but no environment variables, labels, commands or mounts. An endpoint that can't be read is listed with the reason. `/api/inventory/images` has the vulnerabilities that scans found in the images, when there is a fix and the risk wasn't accepted. [Sockless Nexus](https://github.com/sockless-coding/sockless-nexus) uses this to show what runs behind each exposed site. It only connects over [HTTPS](#https).
 
 ### Templates
 
