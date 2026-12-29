@@ -35,6 +35,12 @@ public static class ContainerCreateBody
         // namespace, where Podman rejects setting it (and it means nothing).
         if (host["IpcMode"]?.GetValue<string>() == "host")
             host.Remove("ShmSize");
+        // Podman 4 reports a swappiness nobody set as 0 (later versions as null), and its runtime
+        // refuses to start a container with any swappiness on cgroup v2. "oci" is what Podman always
+        // reports as the runtime; on Docker a 0 was asked for, and stays.
+        if (host["Runtime"]?.GetValue<string>() == "oci" && host["MemorySwappiness"] is JsonValue swappiness
+            && swappiness.TryGetValue<long>(out var percent) && percent == 0)
+            host.Remove("MemorySwappiness");
         body["HostConfig"] = host;
         var extra = new List<(string, JsonObject)>();
         if (inspect["NetworkSettings"]?["Networks"] is JsonObject networks && !IsSpecialMode(mode))

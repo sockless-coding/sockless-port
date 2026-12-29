@@ -162,8 +162,12 @@ jobs:
         include:
           - file: docker/Dockerfile
             image: ghcr.io/${{ github.repository }}
+            title: Sockless Port
+            description: Container management for Docker, Docker Swarm and Podman
           - file: docker/Dockerfile.agent
             image: ghcr.io/${{ github.repository }}-agent
+            title: Sockless Port agent
+            description: Relays a Docker or Podman engine to Sockless Port over mutual TLS
     env:
       VERSION: ${{ inputs.version }}
       RELEASE: ${{ inputs.version != '' }}
@@ -191,7 +195,11 @@ jobs:
             type=raw,value=${{ steps.version.outputs.series }},enable=${{ env.STABLE }}
             type=raw,value=latest,enable=${{ env.STABLE }}
             type=sha,enable=${{ env.RELEASE != 'true' }}
+          # These replace the Dockerfiles' labels, and the action's own title and description are the
+          # repository's. The server finds older agents by the title (AgentUpdate.ImageTitle).
           labels: |
+            org.opencontainers.image.title=${{ matrix.title }}
+            org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.version=${{ steps.version.outputs.build }}
           flavor: |
             latest=false

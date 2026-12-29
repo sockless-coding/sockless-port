@@ -18,6 +18,7 @@ public sealed class AgentUpdaterTests
         Poll = TimeSpan.FromMilliseconds(5),
         RunningIsEnough = TimeSpan.FromMilliseconds(20),
         HealthTimeout = TimeSpan.FromSeconds(5),
+        RestoreTimeout = TimeSpan.FromSeconds(5),
     };
 
     [Fact]
@@ -62,6 +63,35 @@ public sealed class AgentUpdaterTests
         Assert.True(agent["State"]!["Running"]!.GetValue<bool>());
         Assert.Contains("stopped with exit code 3", log.ToString(), StringComparison.Ordinal);
         Assert.Contains("The previous agent runs again", log.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_old_agent_is_started_again_once_its_port_is_free()
+    {
+        var engine = new MemoryEngine { NewContainerExits = true, OldStartFailures = 3 };
+        engine.AddAgent();
+        using var client = await engine.ConnectAsync();
+        var log = new StringWriter();
+
+        var code = await AgentUpdater.SwapAsync(client, OldId, NewImage, log, Quick);
+
+        Assert.Equal(AgentUpdate.RolledBack, code);
+        Assert.True(Assert.Single(engine.Containers).Value["State"]!["Running"]!.GetValue<bool>());
+        Assert.Equal(4, engine.Calls.Count(c => c.EndsWith($"/containers/{OldId}/start", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task An_old_agent_that_never_starts_again_is_reported()
+    {
+        var engine = new MemoryEngine { NewContainerExits = true, OldStartFailures = int.MaxValue };
+        engine.AddAgent();
+        using var client = await engine.ConnectAsync();
+        var log = new StringWriter();
+
+        var code = await AgentUpdater.SwapAsync(client, OldId, NewImage, log, Quick with { RestoreTimeout = TimeSpan.FromMilliseconds(50) });
+
+        Assert.Equal(AgentUpdate.Broken, code);
+        Assert.Contains("address already in use", log.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -111,6 +141,9 @@ public sealed class AgentUpdaterTests
         public string? NewContainerHealth { get; init; }
 
         public bool NewContainerExits { get; init; }
+
+        /// <summary>How many times starting the old agent fails first, as when its port is still held.</summary>
+        public int OldStartFailures { get; set; }
 
         public Task<DockerClient> ConnectAsync() =>
             DockerClient.ConnectAsync(this, new Uri("http://docker/"), new UnixSocketAddress("/fake.sock"), null, TestContext.Current.CancellationToken);
@@ -193,6 +226,9 @@ public sealed class AgentUpdaterTests
                 case (["rename"], "POST"):
                     container["Name"] = "/" + query["name"];
                     return new HttpResponseMessage(HttpStatusCode.NoContent);
+                case (["start"], "POST") when key == OldId && OldStartFailures > 0:
+                    OldStartFailures--;
+                    return Json("""{"message":"cannot listen on the TCP port: listen tcp4 :9001: bind: address already in use"}""", HttpStatusCode.InternalServerError);
                 case (["start"], "POST"):
                     container["State"] = key == OldId
                         ? new JsonObject { ["Status"] = "running", ["Running"] = true, ["Health"] = new JsonObject { ["Status"] = "healthy" } }
