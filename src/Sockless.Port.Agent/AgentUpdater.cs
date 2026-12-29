@@ -21,6 +21,12 @@ internal static class AgentUpdater
     /// <summary>Without a health check, running this long counts.</summary>
     internal static readonly TimeSpan RunningIsEnough = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// How long to keep trying to start the old agent again. Podman may hold the agent's port for a
+    /// moment after a container that failed to start is removed, and nothing else brings the agent back.
+    /// </summary>
+    internal static readonly TimeSpan RestoreTimeout = TimeSpan.FromSeconds(60);
+
     /// <summary>Lets the server's request that started the helper finish before the agent stops.</summary>
     internal static readonly TimeSpan StartDelay = TimeSpan.FromSeconds(3);
 
@@ -74,6 +80,8 @@ internal static class AgentUpdater
         public TimeSpan HealthTimeout { get; init; } = AgentUpdater.HealthTimeout;
 
         public TimeSpan RunningIsEnough { get; init; } = AgentUpdater.RunningIsEnough;
+
+        public TimeSpan RestoreTimeout { get; init; } = AgentUpdater.RestoreTimeout;
 
         public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(2);
     }
@@ -165,7 +173,7 @@ internal static class AgentUpdater
             await TryAsync(() => client.RemoveContainerAsync(newId, force: true), "remove the new container", problems);
         await TryAsync(() => client.RenameContainerAsync(container.Id, name), $"rename {parked} back to {name}", problems);
         if (wasRunning)
-            await TryAsync(() => client.StartContainerAsync(container.Id), $"start {name}", problems);
+            await TryAsync(() => StartAgainAsync(client, container.Id, timing), $"start {name}", problems);
         if (problems.Count > 0)
         {
             await log.WriteLineAsync($"Couldn't {string.Join(", or ", problems)}. Check the agent's containers on this host.");
@@ -198,6 +206,25 @@ internal static class AgentUpdater
             if (waited >= timing.HealthTimeout)
                 return $"it wasn't healthy within {timing.HealthTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} seconds";
             await Task.Delay(timing.Poll);
+        }
+    }
+
+    /// <summary>Starts the container, trying again for a while when the engine refuses.</summary>
+    private static async Task StartAgainAsync(DockerClient client, string id, Timing timing)
+    {
+        var started = DateTimeOffset.UtcNow;
+        while (true)
+        {
+            try
+            {
+                await client.StartContainerAsync(id);
+                return;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or DockerApiException { IsNotFound: false }
+                                       && DateTimeOffset.UtcNow - started < timing.RestoreTimeout)
+            {
+                await Task.Delay(timing.Poll);
+            }
         }
     }
 

@@ -49,6 +49,19 @@ public sealed class ContainerCreateBodyTests
         Assert.Equal(["9100/tcp"], body["ExposedPorts"]!.AsObject().Select(p => p.Key));
     }
 
+    [Theory]
+    [InlineData("oci", 0, false)] // Podman 4's way of saying nobody set it.
+    [InlineData("oci", 10, true)]
+    [InlineData("runc", 0, true)] // Docker says null for that, so this 0 was asked for.
+    public void A_swappiness_nobody_set_is_dropped(string runtime, int swappiness, bool kept)
+    {
+        var inspect = Parse($$"""{ "Id": "0123456789ab", "Config": {}, "HostConfig": { "NetworkMode": "bridge", "Runtime": "{{runtime}}", "MemorySwappiness": {{swappiness}} } }""");
+
+        var (body, _) = ContainerCreateBody.FromInspect(inspect);
+
+        Assert.Equal(kept, body["HostConfig"]!.AsObject().ContainsKey("MemorySwappiness"));
+    }
+
     [Fact]
     public void Without_the_old_image_everything_stays()
     {
