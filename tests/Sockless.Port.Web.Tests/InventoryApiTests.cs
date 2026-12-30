@@ -142,19 +142,19 @@ public sealed partial class InventoryApiTests : IDisposable
                 Id = new string('b', 64), Names = ["/shop-web-1"], Image = "example/shop:2", ImageId = "sha256:e", State = "running", Status = "Up 2 hours (unhealthy)", Command = "serve --key made-up",
                 Labels = new Dictionary<string, string> { [ContainerLabels.ComposeProject] = "shop", [ContainerLabels.ComposeService] = "web", ["app.key"] = "made-up" },
                 Ports = [new() { Ip = "0.0.0.0", PublicPort = 8080, PrivatePort = 80, Type = "tcp" }, new() { Ip = "::", PublicPort = 8080, PrivatePort = 80, Type = "tcp" }, new() { Ip = "127.0.0.1", PublicPort = 9000, PrivatePort = 9000, Type = "tcp" }, new() { PrivatePort = 443, Type = "tcp" }],
-                NetworkSettings = new() { Networks = new Dictionary<string, EndpointSettings> { ["shop_default"] = new() { IpAddress = "192.0.2.20" }, ["apps"] = new() { IpAddress = "" } } },
+                NetworkSettings = new() { Networks = new Dictionary<string, EndpointSettings> { ["shop_default"] = new() { NetworkId = "n1", IpAddress = "192.0.2.20", MacAddress = "02:00:00:00:00:01" }, ["apps"] = new() { IpAddress = "", MacAddress = "" }, ["gone"] = new() } },
                 HostConfig = new() { NetworkMode = "shop_default" },
             },
             new ContainerSummary { Id = new string('c', 64), Names = ["/torrents"], State = "exited", HostConfig = new() { NetworkMode = $"container:{vpn.Id}" } },
             vpn,
             new ContainerSummary { Id = new string('d', 64), Names = ["/helper"], Labels = new Dictionary<string, string> { [ContainerLabels.Helper] = "volume-browser" } },
-        ]);
+        ], [new() { Id = "n0", Name = "shop_default", Driver = "bridge" }, new() { Id = "n1", Name = "shop_default", Driver = "macvlan" }, new() { Id = "n2", Name = "apps", Driver = "bridge" }]);
 
         Assert.Equal(["shop-web-1", "torrents", "vpn"], described.Select(c => c.Name));
         var web = described[0];
         Assert.Equal(("shop", "web", "running", true), (web.Stack, web.Service, web.State, web.Unhealthy));
         Assert.Equal([new(null, 8080, 80, "tcp"), new("127.0.0.1", 9000, 9000, "tcp")], web.Ports);
-        Assert.Equal([new("apps", null), new("shop_default", "192.0.2.20")], web.Networks);
+        Assert.Equal([new("apps", null, null, "bridge"), new("gone", null), new("shop_default", "192.0.2.20", "02:00:00:00:00:01", "macvlan")], web.Networks);
         Assert.Equal("container:vpn", described[1].NetworkMode);
         Assert.Equal(["sha256:e", null, null], described.Select(c => c.ImageId));
         Assert.DoesNotContain("made-up", JsonSerializer.Serialize(described));

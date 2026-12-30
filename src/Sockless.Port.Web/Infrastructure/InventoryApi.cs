@@ -38,7 +38,9 @@ public static class InventoryApi
     /// <param name="Ip">The address it listens on; null for every address.</param>
     public sealed record Port(string? Ip, int Public, int Private, string Type);
 
-    public sealed record Network(string Name, string? Ip);
+    /// <param name="Mac">Null while the container doesn't run. The engine makes up another one each time it makes the container, unless one was set.</param>
+    /// <param name="Driver">For example <c>macvlan</c>, which puts the container on the LAN with this address; null when the network is gone.</param>
+    public sealed record Network(string Name, string? Ip, string? Mac = null, string? Driver = null);
 
     public sealed record Images(IReadOnlyList<Image> Scans);
 
@@ -90,12 +92,20 @@ public static class InventoryApi
     {
         if (await RefuseAsync(context, tokens, audit) is { } refused)
             return refused;
-        var reads = await EndpointReads.ReadAsync(connections.All, (_, client, ct) => client!.ListContainersAsync(all: true, ct), context.RequestAborted);
+        var reads = await EndpointReads.ReadAsync(connections.All, ReadEngineAsync, context.RequestAborted);
         return Results.Json(new Inventory([.. reads.Select(read => new Endpoint(read.Connection.Id, read.Connection.Name,
-            (read.Connection.Address as TcpAddress)?.Host, read.Connection.Engine?.DisplayName, read.Problem?.Reason, Describe(read.Value ?? [])))]));
+            (read.Connection.Address as TcpAddress)?.Host, read.Connection.Engine?.DisplayName, read.Problem?.Reason, read.Value ?? []))]));
+
+        static async Task<IReadOnlyList<Container>> ReadEngineAsync(EngineConnection connection, DockerClient? client, CancellationToken ct)
+        {
+            var networks = client!.ListNetworksAsync(ct);
+            var containers = client.ListContainersAsync(all: true, ct);
+            await Task.WhenAll(networks, containers);
+            return Describe(await containers, await networks);
+        }
     }
 
-    public static IReadOnlyList<Container> Describe(IReadOnlyList<ContainerSummary> containers) =>
+    public static IReadOnlyList<Container> Describe(IReadOnlyList<ContainerSummary> containers, IReadOnlyList<NetworkSummary> networks) =>
         [.. containers.Where(c => !ContainerLabels.IsHelper(c.Labels)).Select(c => new Container(c.Id, c.DisplayName, c.Image, c.State, c.IsUnhealthy,
             ContainerLabels.Stack(c.Labels),
             c.Labels?.GetValueOrDefault(ContainerLabels.ComposeService) ?? ContainerLabels.SwarmServiceName(c.Labels),
@@ -103,9 +113,14 @@ public static class InventoryApi
             Ports(c),
             [.. (c.NetworkSettings?.Networks ?? new Dictionary<string, EndpointSettings>())
                 .OrderBy(n => n.Key, StringComparer.Ordinal)
-                .Select(n => new Network(n.Key, string.IsNullOrEmpty(n.Value.IpAddress) ? null : n.Value.IpAddress))],
+                .Select(n => new Network(n.Key, string.IsNullOrEmpty(n.Value.IpAddress) ? null : n.Value.IpAddress,
+                    string.IsNullOrEmpty(n.Value.MacAddress) ? null : n.Value.MacAddress, Driver(n.Key, n.Value, networks)))],
             string.IsNullOrEmpty(c.ImageId) ? null : ImageScans.Normalize(c.ImageId)))
             .OrderBy(c => c.Name, StringComparer.Ordinal)];
+
+    /// <summary>By id where the engine gives one: names of networks needn't be unique.</summary>
+    private static string? Driver(string name, EndpointSettings endpoint, IReadOnlyList<NetworkSummary> networks) =>
+        (networks.FirstOrDefault(n => n.Id == endpoint.NetworkId) ?? networks.FirstOrDefault(n => n.Name == name))?.Driver;
 
     /// <summary>An engine lists a port for every address twice, for IPv4 and IPv6.</summary>
     private static IReadOnlyList<Port> Ports(ContainerSummary container) =>
