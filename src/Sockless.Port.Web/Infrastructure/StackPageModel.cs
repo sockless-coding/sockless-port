@@ -128,6 +128,29 @@ public abstract class StackPageModel(EngineConnections connections, StackStore s
         return StackInventory.Projects(containers).GetValueOrDefault(name) ?? ComposeProject.Empty(name);
     }
 
+    /// <summary>
+    /// Why a new stack with a database and generated passwords can't have this name: the project runs already, or left volumes
+    /// behind. A database in them keeps its old password, so new ones would lock the app out. Null when it can, or when the engine
+    /// can't be asked.
+    /// </summary>
+    public static async Task<string?> InUseAsync(DockerClient? client, string endpoint, string name, CancellationToken cancellationToken)
+    {
+        if (client is null)
+            return null;
+        try
+        {
+            if ((await LoadProjectAsync(client, name, cancellationToken)).Containers.Count > 0)
+                return $"A Compose project named {name} already runs on {endpoint}. Adopt it from the stack list, or choose another name.";
+            return (await client.ListVolumesAsync(cancellationToken)).Any(v => v.Labels?.GetValueOrDefault(ContainerLabels.ComposeProject) == name)
+                ? $"{endpoint} still has volumes of an earlier {name}, and its database only accepts the old password. Choose another name, or remove those volumes first."
+                : null;
+        }
+        catch (Exception ex) when (EngineFailures.IsFailure(ex, cancellationToken))
+        {
+            return null;
+        }
+    }
+
     /// <summary>The swarm stack's services, found by the stack label.</summary>
     public static async Task<SwarmStack> LoadSwarmAsync(DockerClient client, string name, CancellationToken cancellationToken)
     {

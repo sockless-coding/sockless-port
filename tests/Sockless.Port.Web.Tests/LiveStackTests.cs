@@ -416,6 +416,40 @@ public sealed partial class LiveStackTests : IAsyncLifetime
         Assert.Contains("name: strict-nextcloud", await ExecAsync(Id("crowdsec"), "cat /etc/crowdsec/acquis.yaml"));
     }
 
+    /// <summary>Sockless Nexus from its form: it reaches its database, and answers on the proxy's network under the name the form gives.</summary>
+    [Fact]
+    public async Task Sockless_nexus_deploys_from_its_form_onto_the_proxys_network()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var page = "/endpoints/1/templates/sockless-nexus";
+        await Client.CreateNetworkAsync(new() { Name = Outside, Driver = "bridge" }, ct);
+        Assert.Contains(Outside, await _browser.GetStringAsync(page, ct));
+
+        var saved = await PostAsync(page, page, new()
+        {
+            ["Name"] = _name, ["Form.Hostname"] = "nexus.example.com", ["Form.ProxyNetwork"] = Outside, ["Form.Port"] = "",
+        });
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        await _factory.Services.GetRequiredService<StackJobs>().StartAsync(_factory.LocalEndpoint, _name, StackOperation.Deploy);
+        await JobEndAsync();
+
+        var containers = await Client.ListContainersAsync(
+            new Dictionary<string, string[]> { ["label"] = [$"com.docker.compose.project={_name}"] }, all: true, ct);
+        var nexus = containers.Single(c => c.Labels!["com.docker.compose.service"] == "nexus").Id;
+        var (inspected, _) = await Client.InspectContainerAsync(nexus, ct);
+        Assert.Equal($"/{_name}-nexus-1", $"/{inspected.Name!.TrimStart('/')}");
+        Assert.True(inspected.NetworkSettings!.Networks!.ContainsKey(Outside));
+
+        // Its health check answers once the database is ready.
+        var healthy = false;
+        for (var i = 0; i < 120 && !healthy; i++)
+        {
+            await Task.Delay(1000, ct);
+            healthy = (await Client.RunExecAsync(nexus, ["dotnet", "Sockless.Nexus.dll", "healthcheck"], cancellationToken: ct)).ExitCode == 0;
+        }
+        Assert.True(healthy);
+    }
+
     private async Task<string> ExecAsync(string container, string script) =>
         (await Client.RunExecAsync(container, ["sh", "-c", script], cancellationToken: TestContext.Current.CancellationToken)).Stdout;
 }

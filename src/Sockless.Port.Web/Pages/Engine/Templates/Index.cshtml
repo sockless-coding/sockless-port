@@ -46,6 +46,13 @@
             </div>
             <a asp-page="/Engine/Templates/Gate" asp-route-endpointId="@Model.EndpointId" class="btn-soft">Set up Sockless Gate</a>
         </section>
+        <section class="card mb-6 flex flex-wrap items-center justify-between gap-4" aria-labelledby="nexus-title">
+            <div class="min-w-0 flex-1">
+                <h3 id="nexus-title" class="font-heading text-lg leading-tight text-heading">Sockless Nexus</h3>
+                <p class="mt-1 text-secondary">An inventory of every device in your home lab, what it's connected to and whether it's still there. Guided setup of its address and keys.</p>
+            </div>
+            <a asp-page="/Engine/Templates/Nexus" asp-route-endpointId="@Model.EndpointId" class="btn-soft">Set up Sockless Nexus</a>
+        </section>
     }
 
     <form method="get" role="search" aria-label="Filter templates" class="mb-4 flex flex-wrap items-end gap-3">

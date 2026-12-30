@@ -616,6 +616,16 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Not built:** swarm services and the ports they publish on every node (containers of a service are listed with its name), pods, images' update status.
 - **Scans, added later:** `GET /api/inventory/images` lists what Trivy found per image: counts of open findings, and the findings that have a fix. Accepted risks are left out. It reads the stored scans and asks no engine; containers name their image by `imageId`.
 
+### Phase 31: Setting up Sockless Nexus
+
+- A form that deploys Sockless Nexus as a stack, like the one for Sockless Gate: its address, how a reverse proxy reaches it, and its password and setup code.
+
+**Status: done.** Notes:
+- **Page** (`/endpoints/{id}/templates/sockless-nexus`, operators; a card on the templates page): works like Gate's, including the refusal of a name whose project still has volumes.
+- **Files** (`Nexus/NexusSetup`): Nexus's own compose file without `build`. It mounts no files, so there's nothing to copy from its repository; compare the text in `NexusSetup` with `deploy/compose.yaml` there when that changes.
+- **Reaching it:** Nexus's cookies need HTTPS or localhost. So the form wants a name unless it's only published on 127.0.0.1, and refuses a setup that nothing can reach. Networks on the LAN (macvlan, ipvlan) aren't offered: Nexus could take an address that's in use.
+- **Not built:** sign-in through a provider (add the `Nexus__Oidc__` settings in the editor), and adding Sockless Port or Gate as a source in Nexus.
+
 ## Risks and notes
 
 - **Socket access is root on the host.** This is documented clearly. The server and agent run as non-root users in the docker group; a read-only socket mode (via a proxy) is an option for viewer-only setups.

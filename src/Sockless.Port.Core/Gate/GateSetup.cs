@@ -319,7 +319,7 @@ public static partial class GateSetup
         return host == 0 || host == uint.MaxValue >> network.PrefixLength;
     }
 
-    private static int? Port(string? text) => int.TryParse(text?.Trim(), out var port) && port is >= 1 and <= 65535 ? port : null;
+    internal static int? Port(string? text) => int.TryParse(text?.Trim(), out var port) && port is >= 1 and <= 65535 ? port : null;
 
     private static string NetworkKey(string name)
     {
@@ -331,7 +331,7 @@ public static partial class GateSetup
     /// <summary>Quoted unless it can only be read as that name.</summary>
     private static string Key(string key) => PlainKey().IsMatch(key) && !YamlWord().IsMatch(key) ? key : Quoted(key);
 
-    private static string Quoted(string value) => JsonSerializer.Serialize(value, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    internal static string Quoted(string value) => JsonSerializer.Serialize(value, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
     /// <summary>Puts lines in place of each <c>#{name}</c>, indented like it.</summary>
     private static string Fill(string template, Dictionary<string, IReadOnlyList<string>> parts)
@@ -370,10 +370,10 @@ public static partial class GateSetup
     private static string Literal(string path) => Resource(path).Replace("$", "$$", StringComparison.Ordinal);
 
     [GeneratedRegex(@"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$")]
-    private static partial Regex HostnamePattern();
+    internal static partial Regex HostnamePattern();
 
     [GeneratedRegex("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")]
-    private static partial Regex TagPattern();
+    internal static partial Regex TagPattern();
 
     [GeneratedRegex("^[A-Za-z0-9_-]{8,128}$")]
     private static partial Regex EnrollKeyPattern();

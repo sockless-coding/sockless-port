@@ -163,6 +163,43 @@ public sealed class TemplatePagesTests : IDisposable
     }
 
     [Fact]
+    public async Task Sockless_nexus_is_set_up_from_its_own_form()
+    {
+        const string Page = "/endpoints/1/templates/sockless-nexus";
+        var ct = TestContext.Current.CancellationToken;
+        var browser = await _factory.CreateSignedInBrowserAsync();
+        await _factory.WaitForStateAsync<EndpointOffline>();
+        var store = _factory.Services.GetRequiredService<StackStore>();
+
+        Assert.Contains($"href=\"{Page}\"", await browser.GetStringAsync("/endpoints/1/templates", ct));
+        Assert.Contains("its networks can't be listed", await browser.GetStringAsync(Page, ct));
+
+        // Other machines can't sign in without a name behind a proxy, and nothing is saved.
+        Dictionary<string, string> form = new() { ["Name"] = "nexus", ["Form.Hostname"] = "", ["Form.Address"] = "192.0.2.10", ["Form.Port"] = "8090" };
+        var bad = await PostAsync(browser, Page, Page, form);
+        Assert.Contains("Enter the name your reverse proxy has for Nexus.", await bad.Content.ReadAsStringAsync(ct));
+        Assert.Null(await store.GetAsync(1, "nexus", ct));
+
+        form["Form.Hostname"] = "nexus.example.com";
+        var preview = await (await PostAsync(browser, Page, $"{Page}?handler=Preview", form)).Content.ReadAsStringAsync(ct);
+        Assert.Contains("DB_PASSWORD=(made-when-saved)", preview);
+        Assert.Null(await store.GetAsync(1, "nexus", ct));
+
+        var saved = await PostAsync(browser, Page, Page, form);
+        Assert.Equal("/endpoints/1/stacks/nexus/editor?review=true", saved.Headers.Location!.OriginalString);
+        var env = StackEnv.Parse((await store.Files.ReadAsync(1, "nexus", ct))!.Env);
+        Assert.Equal(64, env["DB_PASSWORD"].Length);
+        Assert.Equal("192.0.2.10", env["NEXUS_ADDRESS"]);
+
+        var entries = (await _factory.Services.GetRequiredService<AuditLog>().QueryAsync(new AuditQuery(), ct)).Entries;
+        Assert.Contains(entries, e => e.Action == "Templates: create stack" && e.Target == "nexus (Sockless Nexus, nexus.example.com)" && e.Outcome == AuditOutcome.Succeeded);
+
+        await PortFactory.CreateUserAsync(browser, "nora", Password, EndpointRole.Viewer);
+        var viewer = await _factory.SignInAsync("nora", Password);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(Page, ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Unknown_templates_are_not_found_and_viewers_cannot_use_templates()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -1,0 +1,120 @@
+@page "/endpoints/{endpointId:int}/templates/sockless-nexus"
+@model Sockless.Port.Web.Pages.Engine.Templates.NexusModel
+@using Sockless.Port.Nexus
+@{
+    ViewData["Title"] = NexusSetup.Title;
+    string Describe(Sockless.Port.Docker.Models.NetworkSummary n) =>
+        string.Join(", ", new[] { n.Driver }.Concat((n.Ipam?.Config ?? []).Select(c => c.Subnet)).Where(s => !string.IsNullOrEmpty(s)));
+}
+
+<div data-endpoint-id="@Model.EndpointId">
+    <nav aria-label="Breadcrumb" class="mb-3 font-mono text-xs text-secondary">
+        <a asp-page="/Engine/Templates/Index" asp-route-endpointId="@Model.EndpointId" class="hover:underline">Templates</a>
+        <span class="text-line-accent" aria-hidden="true">/</span>
+        <span aria-current="page">@NexusSetup.Title</span>
+    </nav>
+    <div class="mb-6">
+        <h2 class="page-title">@NexusSetup.Title</h2>
+        <p class="mt-1 max-w-3xl text-secondary">
+            An inventory of every device in your home lab: what it is, what it's connected to, and whether it's still there.
+            Its database password and setup code are made for you.
+            <a href="@NexusSetup.ProjectUrl" class="text-accent underline" rel="noopener noreferrer" target="_blank">About Sockless Nexus</a>
+        </p>
+    </div>
+
+    @if (Model.Networks is null)
+    {
+        <div class="callout warning mb-4" role="alert">
+            <icon name="exclamation-triangle" class="h-5 w-5" />
+            <p>@Model.Connection.Name can't be reached, so its networks can't be listed. You can only set up Nexus with a port on the host now.</p>
+        </div>
+    }
+
+    <form method="post" class="space-y-6" novalidate>
+        <section class="card space-y-4" aria-labelledby="nexus-title">
+            <h3 id="nexus-title" class="section-title">Nexus</h3>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div class="field">
+                    <label asp-for="Form.Hostname">Address</label>
+                    <input asp-for="Form.Hostname" class="font-mono" placeholder="nexus.example.com" autocomplete="off" spellcheck="false" aria-describedby="hostname-hint" />
+                    <p class="hint" id="hostname-hint">The DNS name your reverse proxy has for it. Empty if you only open it on the host itself.</p>
+                    <partial name="_FieldError" model='"Form_Hostname"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Name">Stack name</label>
+                    <input asp-for="Name" class="font-mono" autocomplete="off" spellcheck="false" />
+                    <partial name="_FieldError" model='"Name"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.Version">Release</label>
+                    <input asp-for="Form.Version" class="font-mono" placeholder="latest" autocomplete="off" spellcheck="false" aria-describedby="version-hint" />
+                    <p class="hint" id="version-hint">Empty for the newest.</p>
+                    <partial name="_FieldError" model='"Form_Version"' />
+                </div>
+            </div>
+        </section>
+
+        <section class="card space-y-4" aria-labelledby="proxy-title">
+            <div>
+                <h3 id="proxy-title" class="section-title">Reverse proxy</h3>
+                <p class="text-secondary">From other machines, signing in only works over HTTPS, through a proxy such as Sockless Gate.</p>
+            </div>
+            <div class="callout warning">
+                <icon name="exclamation-triangle" class="h-5 w-5" />
+                <p>Keep Nexus on your LAN and never expose it to the internet: it holds the keys to your network. In Sockless Gate, make its site LAN only.</p>
+            </div>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div class="field md:col-span-2">
+                    <label asp-for="Form.ProxyNetwork">The proxy's network</label>
+                    <select asp-for="Form.ProxyNetwork" aria-describedby="network-hint">
+                        <option value="">None, use the port on the host</option>
+                        @foreach (var network in Model.Networks ?? [])
+                        {
+                            <option value="@network.Name">@network.Name (@Describe(network))</option>
+                        }
+                    </select>
+                    <p class="hint" id="network-hint">For a proxy in a container on this engine. Nexus joins this network, so the proxy can reach it by name.</p>
+                    <partial name="_FieldError" model='"Form_ProxyNetwork"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.Port">Port on the host</label>
+                    <input asp-for="Form.Port" class="font-mono" inputmode="numeric" autocomplete="off" aria-describedby="port-hint" />
+                    <p class="hint" id="port-hint">Never forward this one in your router. Empty publishes none, for a proxy that uses the network.</p>
+                    <partial name="_FieldError" model='"Form_Port"' />
+                </div>
+                <div class="field">
+                    <label asp-for="Form.Address">Host's address</label>
+                    <input asp-for="Form.Address" class="font-mono" placeholder="127.0.0.1" autocomplete="off" spellcheck="false" aria-describedby="address-hint" />
+                    <p class="hint" id="address-hint">The port is only open here. 127.0.0.1 is the host itself; use its LAN address when the proxy runs on another machine.</p>
+                    <partial name="_FieldError" model='"Form_Address"' />
+                </div>
+            </div>
+        </section>
+
+        @if (Model.Preview is { } preview)
+        {
+            <details class="card" open>
+                <summary class="section-title mb-0 cursor-pointer">Files it makes</summary>
+                <div class="mt-4 space-y-4">
+                    <div>
+                        <p class="label-caps mb-1">compose.yaml</p>
+                        <pre class="code-block max-h-[32rem]" tabindex="0" aria-label="compose.yaml">@preview.Compose</pre>
+                    </div>
+                    <div>
+                        <p class="label-caps mb-1">.env</p>
+                        <pre class="code-block max-h-64" tabindex="0" aria-label=".env">@preview.Env</pre>
+                    </div>
+                </div>
+            </details>
+        }
+
+        <div class="flex flex-wrap items-center justify-end gap-2">
+            <button type="submit" class="btn-soft" asp-page-handler="Preview">
+                <icon name="eye" class="h-4 w-4" /> Preview files
+            </button>
+            <button type="submit" class="btn-primary">
+                <icon name="arrow-down-on-square" class="h-4 w-4" /> Save and review
+            </button>
+        </div>
+    </form>
+</div>
