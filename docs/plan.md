@@ -615,6 +615,7 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Tokens** (`Access/InventoryTokens`, `/settings/programs`, administrators): prefix `spi_`, separate from a stack's tokens, which belong to one stack and may start things.
 - **Not built:** swarm services and the ports they publish on every node (containers of a service are listed with its name), pods, images' update status.
 - **Scans, added later:** `GET /api/inventory/images` lists what Trivy found per image: counts of open findings, and the findings that have a fix. Accepted risks are left out. It reads the stored scans and asks no engine; containers name their image by `imageId`.
+- **MAC addresses, added later:** each network of a container has its `mac` and `driver`, so Nexus can recognise a container on a macvlan after it got another MAC address. An engine whose networks can't be listed counts as not read.
 
 ### Phase 31: Setting up Sockless Nexus
 
