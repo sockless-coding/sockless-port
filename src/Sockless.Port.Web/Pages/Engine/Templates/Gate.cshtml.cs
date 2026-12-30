@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Sockless.Port.Access;
-using Sockless.Port.Containers;
 using Sockless.Port.Docker.Models;
 using Sockless.Port.Engines;
 using Sockless.Port.Gate;
@@ -72,7 +71,7 @@ public sealed class GateModel(EngineConnections connections, StackStore store) :
             ModelState.AddModelError(nameof(Name), problem);
         else if (await store.GetAsync(EndpointId, name, cancellationToken) is not null)
             ModelState.AddModelError(nameof(Name), $"There's already a stack named {name}. Choose another name.");
-        else if (await InUseAsync(name, cancellationToken) is { } inUse)
+        else if (await StackPageModel.InUseAsync(Client, Connection.Name, name, cancellationToken) is { } inUse)
             ModelState.AddModelError(nameof(Name), inUse);
         var edge = await CheckAsync(cancellationToken);
         if (!ModelState.IsValid)
@@ -112,24 +111,5 @@ public sealed class GateModel(EngineConnections connections, StackStore store) :
         foreach (var problem in GateSetup.Problems(Form, Networks, edge))
             ModelState.AddModelError($"{nameof(Form)}.{problem.Field}", problem.Message);
         return edge;
-    }
-
-    /// <summary>The project runs already, or left volumes behind: a database in them keeps its old password, so new ones would lock Gate out.</summary>
-    private async Task<string?> InUseAsync(string name, CancellationToken cancellationToken)
-    {
-        if (Client is not { } client)
-            return null;
-        try
-        {
-            if ((await StackPageModel.LoadProjectAsync(client, name, cancellationToken)).Containers.Count > 0)
-                return $"A Compose project named {name} already runs on {Connection.Name}. Adopt it from the stack list, or choose another name.";
-            return (await client.ListVolumesAsync(cancellationToken)).Any(v => v.Labels?.GetValueOrDefault(ContainerLabels.ComposeProject) == name)
-                ? $"{Connection.Name} still has volumes of an earlier {name}, and its database only accepts the old password. Choose another name, or remove those volumes first."
-                : null;
-        }
-        catch (Exception ex) when (EngineFailures.IsFailure(ex, cancellationToken))
-        {
-            return null;
-        }
     }
 }

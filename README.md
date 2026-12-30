@@ -181,6 +181,20 @@ With an OpenID Connect provider, also add the port to the redirect address there
 
 Containers on every network Traefik joins can read its status API on port 8081, which lists your sites and their backends. On a macvlan or ipvlan edge network, so can your LAN.
 
+### Sockless Nexus
+
+**Templates**, **Set up Sockless Nexus** installs [Sockless Nexus](https://github.com/sockless-coding/sockless-nexus), an inventory of every device in a home lab, with its PostgreSQL database. Browsers can only sign in to it over HTTPS, so it needs a reverse proxy such as Sockless Gate, except on the host itself. The form asks for:
+
+- **Its address**, such as `nexus.example.com`. Empty if you only open it on the host, at `http://localhost:8090`.
+- **The reverse proxy's network**, when the proxy runs in a container on the same engine. Nexus joins it, and the proxy sends visitors to `http://<stack>-nexus-1:8080`.
+- **A port on the host**, for a proxy that runs elsewhere, and the only host address it's published on. It's plain HTTP: never forward it in your router. Leave the port empty when the proxy uses the network.
+
+The database password and the setup code are made when you save. Check the files, deploy, then open Nexus and enter `NEXUS_SETUP_CODE` from the stack's `.env`. The `.env` also has the settings for vulnerability lists and two-factor sign-in.
+
+Nexus's own `backup.sh` doesn't apply to it: use the stack's *Snapshots and backups* tab, and always keep the volumes `db` and `keys` together. Without the keys, the passwords stored in the database can't be read.
+
+**Keep it on your LAN.** It holds the keys to your network.
+
 ### Notifications
 
 Administrators set up notifications under **Notifications**: channels (a webhook, an ntfy topic, a Gotify server or email over SMTP) and rules that say what goes to which channel, for one endpoint or all. Rules can send containers that exit with an error, keep restarting or turn unhealthy; endpoints that are offline for two minutes; agents older than the server; new critical or high vulnerabilities; image updates found by the scheduled check; CPU or memory above a threshold for some minutes (needs resource history on); and failed stack jobs. Each alert is sent once until it clears, and a rule's quiet period holds back repeats. Set the server's address there too, so notifications link to the page about each alert.
