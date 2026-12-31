@@ -102,7 +102,7 @@ Rules to follow without re-reading:
 ## Browser code
 
 - Libraries and page scripts load once in `_Layout.cshtml`. A page's behaviour is a component: `SocklessPort.component('[data-x]', el => { …; return cleanup; })` in its own file under `wwwroot/js/`. It mounts when the element arrives (initial load or htmx swap), and its cleanup runs when the element is swapped out. Use this, not `DOMContentLoaded`, because hx-boost never reloads the page.
-- Streams (logs, stats) use `SocklessPort.connection.stream(...)`. Terminals use hub methods plus `terminalOutput`/`terminalExit` messages. Show hub errors with `SocklessPort.message(err)`.
+- Streams (logs, stats) use `SocklessPort.connection.stream(...)`. Terminals go through `SocklessPort.consoles` (`consoles.js`): they outlive the page, in a layer next to `<body>`, and pages only dock them. Show hub errors with `SocklessPort.message(err)`.
 - Destructive buttons carry `data-confirm="Remove web?"` (or `data-confirm-bulk="Remove {list}?"` in bulk forms). `site.js` shows the styled dialog.
 - CSP: no inline `style` attributes anywhere. `<style>` elements created by libraries get the per-response nonce from `csp-nonce.js`. htmx is configured not to settle the `style` attribute.
 - Tailwind scans `wwwroot/js` too. Component classes used only from JS are kept, but only if they appear literally in a scanned file.
