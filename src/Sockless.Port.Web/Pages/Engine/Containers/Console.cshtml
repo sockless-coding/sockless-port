@@ -22,7 +22,8 @@
         else
         {
             <section class="card" aria-labelledby="console-title" data-terminal
-                     data-endpoint="@Model.EndpointId" data-container="@Model.Container.Id">
+                     data-endpoint="@Model.EndpointId" data-container="@Model.Container.Id"
+                     data-endpoint-name="@Model.Connection.Name" data-name="@Model.DisplayName">
                 <h3 id="console-title" class="sr-only">Console</h3>
                 @* Handled by terminal.js, not submitted: opted out of hx-boost. *@
                 <form class="mb-3 flex flex-wrap items-end gap-3" hx-boost="false" data-terminal-form>
@@ -43,11 +44,14 @@
                     </div>
                     <span class="flex gap-2 pb-1">
                         <button type="submit" class="btn-soft secondary" data-terminal-connect><icon name="command-line" class="h-4 w-4" /> Connect</button>
-                        <button type="button" class="btn-soft danger" data-terminal-disconnect hidden>Disconnect</button>
+                        <span class="flex gap-2" data-terminal-running hidden>
+                            <button type="button" class="btn-soft" data-terminal-float><icon name="arrow-top-right-on-square" class="h-4 w-4" /> Open in a window</button>
+                            <button type="button" class="btn-soft danger" data-terminal-disconnect>Disconnect</button>
+                        </span>
                     </span>
                 </form>
-                <div class="terminal" data-terminal-screen hidden></div>
-                <p class="mt-2 text-xs text-secondary" aria-live="polite" data-terminal-status>Not connected. The command runs inside the container with a terminal attached.</p>
+                <div class="console-screen console-screen-page" data-terminal-screen hidden></div>
+                <p class="mt-2 text-xs text-secondary" aria-live="polite" data-terminal-status>Not connected. The command runs inside the container with a terminal attached, and goes on when you leave this page.</p>
             </section>
         }
     }

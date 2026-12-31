@@ -128,7 +128,7 @@ Each phase can ship on its own and ends with a working, containerised build.
 **Status: done.** Notes:
 - **Pages** are `/endpoints/{id}/containers`, plus `/create`, and for each container `/{container}` (overview), `/logs`, `/stats`, `/console` and `/inspect`. Lists and overviews refresh live on engine events. A list holds its refresh while rows are selected.
 - **Create and recreate.** The create form takes `docker run`-style text (`8080:80`, `data:/data:ro`, `KEY=value`) and pulls the image when it's missing or when asked. *Duplicate* prefills the form from an existing container, without Compose or Swarm labels. *Recreate* (optionally pulling first) rebuilds the container from its raw inspect JSON, so unmodelled settings survive. It renames the old container aside, creates and starts the new one, then removes the old. On failure it puts the original back. Editing an existing container's settings in place is *Duplicate* followed by removing the old container. There's no separate edit form.
-- **Console** uses exec with a TTY over a hijacked connection (HTTP 101), bridged to xterm.js through SignalR. Sessions belong to the browser connection that opened them, close when it drops, and are capped at 8 per connection.
+- **Console** uses exec with a TTY over a hijacked connection (HTTP 101), bridged to xterm.js through SignalR. Since phase 32 a session outlives the page and the connection that opened it.
 - **Swarm task containers** carry a badge and a notice, and have no recreate, rename or duplicate. Changes belong on the service, which the notice links on a manager.
 - **Engine differences** found by the integration tests: Podman without cgroups (rootless without delegation, or nested) can't pause or report stats. The engine's message is shown, and the tests tolerate it. Podman's journald log driver can't follow logs without the journald events backend, and that error is shown too. Recreating under host networking or host IPC must drop `Hostname` and `ShmSize`.
 - **CSP stays strict.** xterm.js builds `<style>` elements at runtime, so pages carry a per-response style nonce that a small shim stamps on them. htmx is configured not to copy `style` attributes when it swaps content.
@@ -626,6 +626,18 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Files** (`Nexus/NexusSetup`): Nexus's own compose file without `build`. It mounts no files, so there's nothing to copy from its repository; compare the text in `NexusSetup` with `deploy/compose.yaml` there when that changes.
 - **Reaching it:** Nexus's cookies need HTTPS or localhost. So the form wants a name unless it's only published on 127.0.0.1, and refuses a setup that nothing can reach. Networks on the LAN (macvlan, ipvlan) aren't offered: Nexus could take an address that's in use.
 - **Not built:** sign-in through a provider (add the `Nexus__Oidc__` settings in the editor), and adding Sockless Port or Gate as a source in Nexus.
+
+### Phase 32: Consoles that stay
+
+- Keep a console running while its user moves through Sockless Port, show which ones are open, and let them float in windows to compare containers.
+
+**Status: done.** Notes:
+- **In the browser** (`consoles.js`): a console belongs to the tab. It docks into its container's console page, floats in a window over any page, or runs on out of sight. The terminals live in a layer next to `<body>`, which htmx never swaps. The top bar lists the tab's consoles, with their count, and is hidden while there are none; *Side by side* puts them all in windows next to each other. Windows move and resize with the pointer or with arrow keys on their title bar, and step back while a menu is open.
+- **On the server** (`TerminalSessions`): a session belongs to a user and is shown by one connection at a time. Without a connection it goes on for two minutes, so a page reload or a dropped connection gets the same shell back; the last 256 K characters of its output are replayed. The tab remembers its session ids in `sessionStorage`. Returning checks the user and the operator role again. At most 16 per user.
+- **Replays** don't answer: programs ask the terminal questions (busybox's prompt asks for the cursor's position), and answering an old one again would type into the shell.
+- **Ending** sends Ctrl+C and then Ctrl+D. Docker leaves an exec running when its connection closes and has no call to end one, so shells used to stay behind in the container. A session nobody returns to gets only Ctrl+D, so a program left running can finish. A program that ignores both goes on in the container.
+- **Signing out** ends the tab's consoles, and loads the login page anew rather than swapping it in.
+- **Not built:** consoles shared between tabs or browsers (a duplicated tab takes them over), and closing the ones that are open when a user loses access.
 
 ## Risks and notes
 

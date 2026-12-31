@@ -146,7 +146,7 @@ public sealed class EngineHub(EngineConnections connections, TerminalSessions te
         var target = ShortId(containerId) + ": " + command + (string.IsNullOrEmpty(user) ? "" : " as " + user);
         try
         {
-            var session = await terminals.OpenAsync(Context.ConnectionId, client, containerId, command, user, columns, rows, Context.ConnectionAborted);
+            var session = await terminals.OpenAsync(Context.ConnectionId, access.UserId, endpointId, client, containerId, command, user, columns, rows, Context.ConnectionAborted);
             await WriteAuditAsync(access, connection, "Containers: open console", target);
             return session;
         }
@@ -158,15 +158,28 @@ public sealed class EngineHub(EngineConnections connections, TerminalSessions te
         }
     }
 
+    /// <summary>
+    /// Shows a console this user opened earlier through this connection: after a page reload or a
+    /// dropped connection. Its role is checked again.
+    /// </summary>
+    /// <returns>The recent output to replay; null when the console has ended.</returns>
+    public async Task<TerminalSessions.Attached?> AttachTerminal(string sessionId)
+    {
+        if (Context.UserIdentifier is not { } userId || terminals.EndpointOf(sessionId, userId) is not { } endpointId)
+            return null;
+        var (_, access) = await RequireAsync(endpointId, EndpointPermission.Operate, "Containers: return to console");
+        return await terminals.AttachAsync(Context.ConnectionId, access.UserId, sessionId, Context.ConnectionAborted);
+    }
+
     public Task TerminalInput(string sessionId, string data) => terminals.InputAsync(Context.ConnectionId, sessionId, data);
 
     public Task TerminalResize(string sessionId, int columns, int rows) => terminals.ResizeAsync(Context.ConnectionId, sessionId, columns, rows);
 
-    public Task CloseTerminal(string sessionId) => terminals.CloseAsync(Context.ConnectionId, sessionId);
+    public void CloseTerminal(string sessionId) => terminals.Close(Context.ConnectionId, sessionId);
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        await terminals.CloseAllAsync(Context.ConnectionId);
+        terminals.DetachAll(Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
 

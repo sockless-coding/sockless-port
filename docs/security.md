@@ -54,7 +54,7 @@ There's always at least one enabled administrator, and administrators can't remo
 
 ## Audit log
 
-Every post that changes something is recorded: who, what, the target, the endpoint, the outcome (succeeded, failed with the engine's reason, or denied), and the client's address. Consoles opened, pulls started and jobs cancelled through the live connection are recorded too, and so are sign-ins (successful and failed, never the password), setup, and refused attempts at administration pages. Entries go to the database (Settings sets how long they're kept, 365 days by default) and to the server log, for shipping elsewhere.
+Every post that changes something is recorded: who, what, the target, the endpoint, the outcome (succeeded, failed with the engine's reason, or denied), and the client's address. Consoles opened, pulls started and jobs cancelled through the live connection are recorded too, and so are sign-ins (successful and failed, never the password), setup, and refused attempts at administration pages. A console goes on while its user moves between pages, and for two minutes after its tab is closed or loses its connection; only the same user can return to it, and only with the operator role. Signing out ends the consoles of that tab. Entries go to the database (Settings sets how long they're kept, 365 days by default) and to the server log, for shipping elsewhere.
 
 ## Sign-in
 

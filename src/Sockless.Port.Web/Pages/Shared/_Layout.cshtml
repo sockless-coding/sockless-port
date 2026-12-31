@@ -101,7 +101,8 @@
                         <icon name="user-circle" class="h-5 w-5 flex-none" />
                         <span class="truncate">@User.Identity?.Name</span>
                     </a>
-                    <form method="post" asp-page="/Account/Logout">
+                    @* A whole page load, so nothing of this session stays behind: the live connection, open consoles (consoles.js). *@
+                    <form method="post" asp-page="/Account/Logout" hx-boost="false" data-end-consoles>
                         <button type="submit" class="btn-soft">
                             <icon name="arrow-right-start-on-rectangle" class="h-4 w-4" />
                             Sign out
@@ -132,6 +133,22 @@
             <header class="flex h-16 flex-none items-center justify-between gap-4 border-b border-accent/10 bg-surface px-6">
                 <h1 class="truncate text-xl font-semibold">@ViewData["Title"]</h1>
                 <div class="flex flex-none items-center gap-3">
+                    @* This tab's consoles, wherever they were opened; filled in by consoles.js, hidden while there are none. *@
+                    <details class="menu" data-menu data-console-tray hidden>
+                        <summary class="menu-button" title="Consoles">
+                            <icon name="command-line" class="h-4 w-4" />
+                            <span class="sr-only">Consoles</span>
+                            <span class="work-count" aria-hidden="true" data-console-count></span>
+                            <span class="sr-only" data-console-count-text></span>
+                        </summary>
+                        <div class="menu-panel work-panel">
+                            <div class="flex items-center justify-between px-3 pb-1 pt-2">
+                                <p class="label-caps">Consoles</p>
+                                <button type="button" class="btn-soft" data-console-tile hidden><icon name="view-columns" class="h-4 w-4" /> Side by side</button>
+                            </div>
+                            <ul class="work-list" data-console-list></ul>
+                        </div>
+                    </details>
                     @* Background tasks across endpoints; the list refreshes when the hub says the work changed (site.js: work-changed). *@
                     <details class="menu" data-menu>
                         <summary class="menu-button" title="Tasks">
@@ -181,6 +198,35 @@
         </div>
     </dialog>
 
+    @* A console in the top bar's list, and one in a window; copied by consoles.js. *@
+    <template id="console-item-template">
+        <li class="work-item items-center">
+            <button type="button" class="console-open" data-console-show>
+                <span class="block truncate font-mono text-heading" data-console-name></span>
+                <span class="block truncate text-xs text-secondary" data-console-detail></span>
+            </button>
+            <span class="badge" data-console-state></span>
+            <button type="button" class="btn-soft danger" data-console-end>End</button>
+        </li>
+    </template>
+    <template id="console-window-template">
+        <section class="console-window" role="dialog">
+            <div class="console-bar" role="group" tabindex="0" data-console-bar
+                 aria-label="Title bar. Arrow keys move the window, Shift and arrow keys resize it.">
+                <icon name="command-line" class="h-4 w-4 flex-none text-secondary" />
+                <p class="min-w-0 flex-1 truncate">
+                    <span class="font-mono text-heading" data-console-name></span>
+                    <span class="ml-2 text-xs text-secondary" data-console-detail></span>
+                </p>
+                <a class="btn-soft btn-icon" title="Show on the container's page" aria-label="Show on the container's page" data-console-page><icon name="arrow-top-right-on-square" class="h-4 w-4" /></a>
+                <button type="button" class="btn-soft btn-icon" title="Hide; it keeps running" aria-label="Hide; it keeps running" data-console-hide><icon name="minus" class="h-4 w-4" /></button>
+                <button type="button" class="btn-soft danger" data-console-end>End</button>
+            </div>
+            <div class="console-screen" data-console-screen></div>
+            <p class="px-3 py-1.5 text-xs text-secondary" aria-live="polite" data-console-status></p>
+        </section>
+    </template>
+
     @* Libraries load once here, not per page, so boosted navigation doesn't race script loading. *@
     <script src="~/lib/signalr/signalr.min.js" defer></script>
     <script src="~/lib/chartjs/chart.umd.min.js" defer></script>
@@ -194,6 +240,7 @@
     <script src="~/js/stats.js" defer></script>
     <script src="~/js/resources.js" defer></script>
     <script src="~/js/trends.js" defer></script>
+    <script src="~/js/consoles.js" defer></script>
     <script src="~/js/terminal.js" defer></script>
     <script src="~/js/images.js" defer></script>
     <script src="~/js/networks.js" defer></script>
