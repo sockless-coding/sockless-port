@@ -10,7 +10,8 @@
     string PageUrl(string? handler, string p) =>
         Url.Page("/Engine/Volumes/Files", handler, new { endpointId = Model.EndpointId, volumeName = Model.VolumeName, path = PathArg(p) })!;
     var view = new FileListingView(volumeName, path, Model.Listing, p => PageUrl(null, p), p => PageUrl("Download", p), p => PageUrl("Archive", p),
-        _ => true, NotEditable: Model.Editor.Content is null ? Model.Editor.TextFile?.NotEditable : null);
+        _ => true, NotEditable: Model.Editor.Content is null ? Model.Editor.TextFile?.NotEditable : null,
+        UploadUrl: PageUrl("Upload", "/"), DeleteUrl: PageUrl("Delete", "/"));
 }
 
 <div data-endpoint-id="@Model.EndpointId">
@@ -50,7 +51,7 @@
                     <p class="max-w-xl text-secondary">
                         Browsing starts a small helper container from <span class="font-mono">@Model.HelperImage</span> that mounts this volume
                         read-only, without a network. It's removed when you close it, or after 5 minutes without use. Text files open in an
-                        editor; saving one starts a second helper that mounts the volume writable for that save only.
+                        editor; saving, uploading or deleting starts a second helper that mounts the volume writable for that change only.
                     </p>
                     <form method="post" asp-page="/Engine/Volumes/Files" asp-page-handler="Open"
                           asp-route-endpointId="@Model.EndpointId" asp-route-volumeName="@Model.VolumeName" class="mt-2">

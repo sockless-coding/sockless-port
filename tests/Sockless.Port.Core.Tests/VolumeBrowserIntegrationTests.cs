@@ -187,6 +187,64 @@ public sealed class VolumeBrowserIntegrationTests : IAsyncLifetime
         Assert.Equal(readHelper, Assert.Single(await HelpersAsync()).Id);
     }
 
+    private static FileUpload File(string name, byte[] content) => new(name, () => new MemoryStream(content));
+
+    [Fact]
+    public async Task Uploads_and_deletes_files_through_writable_helpers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _browser.OpenAsync(_connection, _client, _volume, ct);
+        var readHelper = Assert.Single(await HelpersAsync()).Id;
+        Task Upload(string folder, bool overwrite, params FileUpload[] files) =>
+            _browser.UploadAsync(_connection, _client, _volume, folder, files, overwrite, ct);
+        async Task<VolumeEntry> Entry(string path) => (await _browser.ListAsync(_connection, _client, _volume, path, ct)).Self;
+        async Task<byte[]> Content(string path)
+        {
+            var copy = new MemoryStream();
+            await _browser.DownloadFileAsync(_connection, _client, _volume, path, (_, data) => data.CopyToAsync(copy, ct), ct);
+            return copy.ToArray();
+        }
+
+        // Several at once: binary larger than any buffer on the way, empty, and a name stat's separator is in.
+        var large = new byte[5 * 1024 * 1024 + 7];
+        new Random(1).NextBytes(large);
+        await Upload("/conf", false, File("cert.pfx", large), File("none", []), File("x|y z.txt", [1, 2]));
+        Assert.Equal(large, await Content("/conf/cert.pfx"));
+        Assert.Equal(0, (await Entry("/conf/none")).Size);
+        Assert.Equal([1, 2], await Content("/conf/x|y z.txt"));
+        Assert.Equal(("644", "root"), ((await Entry("/conf/cert.pfx")).Mode, (await Entry("/conf/cert.pfx")).Owner));
+
+        // What exists is replaced only when asked to, and a refused upload writes none of its files.
+        var exists = await Assert.ThrowsAsync<VolumeBrowseException>(() => Upload("/conf", false, File("new", [1]), File("app.yml", [1])));
+        Assert.Contains("app.yml already exists", exists.Message);
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Entry("/conf/new"));
+        await Upload("/conf", true, File("app.yml", [7, 8, 9]));
+        Assert.Equal([7, 8, 9], await Content("/conf/app.yml"));
+        Assert.Equal(("640", "nobody"), ((await Entry("/conf/app.yml")).Mode, (await Entry("/conf/app.yml")).Owner));
+
+        // Folders and links are never replaced; the folder has to exist, and be in the volume.
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Upload("/conf", true, File("deep", [1])));
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Upload("/", true, File("link", [1])));
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Upload("/nope", true, File("a", [1])));
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Upload("/hello.txt", true, File("a", [1])));
+        Assert.Contains("leads out of", (await Assert.ThrowsAsync<VolumeBrowseException>(() => Upload("/escape", true, File("a", [1])))).Message);
+
+        // A link is deleted itself; its target stays. Folders, missing files and paths out of the volume are refused.
+        Task Delete(string path) => _browser.DeleteAsync(_connection, _client, _volume, path, ct);
+        await Delete("/link");
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Entry("/link"));
+        Assert.Equal(6, (await Entry("/hello.txt")).Size);
+        await Delete("/conf/x|y z.txt");
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Entry("/conf/x|y z.txt"));
+        Assert.Contains("is a folder", (await Assert.ThrowsAsync<VolumeBrowseException>(() => Delete("/conf"))).Message);
+        Assert.Contains("doesn't exist", (await Assert.ThrowsAsync<VolumeBrowseException>(() => Delete("/conf/nope"))).Message);
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Delete("/escape/etc/passwd"));
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Delete("/"));
+
+        // Every writable helper is gone.
+        Assert.Equal(readHelper, Assert.Single(await HelpersAsync()).Id);
+    }
+
     [Fact]
     public async Task A_helper_removed_behind_its_back_closes_the_browser()
     {

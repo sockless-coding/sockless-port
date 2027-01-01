@@ -16,7 +16,8 @@ namespace Sockless.Port.Volumes;
 /// has no network. <see cref="OpenAsync"/> starts the helper (a change on the engine, so it's
 /// for POSTs); reads only use an open one. A helper is removed once idle, and its own command
 /// ends after <see cref="HelperLifetime"/>, so one left behind by a crash stops by itself.
-/// The only write is <see cref="SaveTextAsync"/> (from a POST), through a writable helper of its own.
+/// The writes (<see cref="SaveTextAsync"/>, <see cref="UploadAsync"/> and <see cref="DeleteAsync"/>, each
+/// from a POST) go through a writable helper of their own.
 /// </summary>
 public sealed class VolumeBrowser : IAsyncDisposable
 {
@@ -35,6 +36,9 @@ public sealed class VolumeBrowser : IAsyncDisposable
 
     /// <summary>How long a save's writable helper's own <c>sleep</c> runs; it's removed as soon as the save ends.</summary>
     internal static readonly TimeSpan WriterLifetime = TimeSpan.FromMinutes(5);
+
+    /// <summary>The same for an upload, which may be large and the endpoint far away. Also how long the engine may take to receive it.</summary>
+    internal static readonly TimeSpan UploadLifetime = TimeSpan.FromHours(1);
 
     /// <summary>Unused this long, a helper is removed.</summary>
     internal static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(5);
@@ -154,19 +158,54 @@ public sealed class VolumeBrowser : IAsyncDisposable
         if (path == "/")
             throw new VolumeBrowseException("The volume's root is a folder, not a file.");
 
-        // The volume's lock: two saves can't interleave their check and write, and a release
-        // (before removing the volume) waits for the save to finish.
+        var saved = await WriteAsync(connection, client, volume, WriterLifetime, helper =>
+            FileOperations.WriteTextAsync(client, helper, MountPath, path, text, version, volume, user: null, _time.GetUtcNow(), cancellationToken), cancellationToken);
+        _logger.LogInformation("Saved {Path} in volume {Volume} on endpoint {Endpoint}", path, volume, connection.Id);
+        return saved;
+    }
+
+    /// <summary>
+    /// Puts files into a folder of the volume, through a writable helper of its own. New files get
+    /// the folder's owner; replaced ones keep their owner and mode.
+    /// </summary>
+    /// <param name="overwrite">Replace files that are there already, instead of refusing the upload.</param>
+    public async Task UploadAsync(EngineConnection connection, DockerClient client, string volume, string folder, IReadOnlyList<FileUpload> files, bool overwrite,
+        CancellationToken cancellationToken = default)
+    {
+        await WriteAsync(connection, client, volume, UploadLifetime, async helper =>
+        {
+            await FileOperations.UploadAsync(client, helper, MountPath, folder, files, overwrite, volume, user: null, _time.GetUtcNow(), UploadLifetime, cancellationToken);
+            return true;
+        }, cancellationToken);
+        _logger.LogInformation("Uploaded {Count} files to {Folder} in volume {Volume} on endpoint {Endpoint}", files.Count, folder, volume, connection.Id);
+    }
+
+    /// <summary>Deletes a file, or a link itself, through a writable helper of its own. Folders are refused.</summary>
+    public async Task DeleteAsync(EngineConnection connection, DockerClient client, string volume, string path, CancellationToken cancellationToken = default)
+    {
+        await WriteAsync(connection, client, volume, WriterLifetime, async helper =>
+        {
+            await FileOperations.DeleteAsync(client, helper, MountPath, path, volume, user: null, cancellationToken);
+            return true;
+        }, cancellationToken);
+        _logger.LogInformation("Deleted {Path} in volume {Volume} on endpoint {Endpoint}", path, volume, connection.Id);
+    }
+
+    /// <summary>Runs one change in a helper that mounts the volume writable, and removes the helper.</summary>
+    private async Task<T> WriteAsync<T>(EngineConnection connection, DockerClient client, string volume, TimeSpan lifetime, Func<string, Task<T>> write,
+        CancellationToken cancellationToken)
+    {
+        // The volume's lock: two writes can't interleave their check and write, and a release
+        // (before removing the volume) waits for the write to finish.
         var gate = _locks.GetOrAdd((connection.Id, volume), _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);
         try
         {
             await EnsureImageAsync(client, cancellationToken);
-            var helper = await StartHelperAsync(client, volume, readOnly: false, WriterLifetime, cancellationToken);
+            var helper = await StartHelperAsync(client, volume, readOnly: false, lifetime, cancellationToken);
             try
             {
-                var saved = await FileOperations.WriteTextAsync(client, helper, MountPath, path, text, version, volume, user: null, _time.GetUtcNow(), cancellationToken);
-                _logger.LogInformation("Saved {Path} in volume {Volume} on endpoint {Endpoint}", path, volume, connection.Id);
-                return saved;
+                return await write(helper);
             }
             finally
             {

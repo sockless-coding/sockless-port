@@ -125,6 +125,26 @@ public sealed partial class LiveContainerFilesTests : IAsyncLifetime
             new() { ["path"] = "/data/hello.txt", ["content"] = "edited\n", ["version"] = dataVersion })).StatusCode);
         Assert.Equal("edited\n", await (await _browser.GetAsync($"{url}?handler=Download&path=/ro/hello.txt", ct)).Content.ReadAsStringAsync(ct));
 
+        // Uploading: offered where it can work, refused over an existing file unless asked, and audited.
+        Assert.Contains("handler=Upload", await _browser.GetStringAsync($"{url}?path=/data", ct));
+        Assert.DoesNotContain("name=\"uploads\"", await _browser.GetStringAsync($"{url}?path=/ro", ct));
+        async Task<string> UploadAsync(string folder, bool overwrite, params byte[] content)
+        {
+            var csrf = await PortFactory.GetAntiforgeryTokenAsync(_browser, url);
+            var post = await _browser.PostAsync($"{url}?handler=Upload", PortFactory.UploadForm(csrf, folder, overwrite, ("cert.pfx", content)), ct);
+            return WebUtility.HtmlDecode(await _browser.GetStringAsync(post.Headers.Location!.OriginalString, ct));
+        }
+        Assert.Contains("Uploaded cert.pfx to /data.", await UploadAsync("/data", false, 0, 1));
+        Assert.Contains("cert.pfx already exists in /data", await UploadAsync("/data", false, 2));
+        Assert.Contains("Uploaded cert.pfx to /data.", await UploadAsync("/data", true, 0, 255, 3));
+        Assert.Equal([0, 255, 3], await _browser.GetByteArrayAsync($"{url}?handler=Download&path=/data/cert.pfx", ct));
+        Assert.Contains("/ro is in a read-only mount", await UploadAsync("/ro", false, 1));
+        Assert.Contains($"Delete /data/cert.pfx from {_name}?", WebUtility.HtmlDecode(await _browser.GetStringAsync($"{url}?path=/data", ct)));
+        var deleted = await PostAsync(url, $"{url}?handler=Delete", new() { ["path"] = "/data/cert.pfx" });
+        var after = WebUtility.HtmlDecode(await _browser.GetStringAsync(deleted.Headers.Location!.OriginalString, ct));
+        Assert.Contains("Deleted /data/cert.pfx.", after);
+        Assert.DoesNotContain(">cert.pfx<", after);
+
         // Any path as a tar, and the audit names the file.
         var archive = await _browser.GetAsync($"{url}?handler=Archive&path=/etc/app", ct);
         Assert.Equal("application/x-tar", archive.Content.Headers.ContentType!.MediaType);
@@ -135,6 +155,9 @@ public sealed partial class LiveContainerFilesTests : IAsyncLifetime
         var audit = WebUtility.HtmlDecode(await _browser.GetStringAsync("/audit", ct));
         Assert.Contains("Containers: save file", audit);
         Assert.Contains($"{_name}:/etc/app/app.yml", audit);
+        Assert.Contains("Containers: upload files, replacing", audit);
+        Assert.Contains("Containers: delete file", audit);
+        Assert.Contains($"{_name}:/data/cert.pfx", audit);
 
         // Stopped: no listing, but downloads still work.
         await Client.StopContainerAsync(_container, 1, ct);

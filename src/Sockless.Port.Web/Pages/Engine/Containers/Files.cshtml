@@ -15,7 +15,9 @@
         : null;
     var view = new FileListingView(Model.DisplayName, path, Model.Listing, p => PageUrl(null, p), p => PageUrl("Download", p), p => PageUrl("Archive", p),
         e => Model.Writable(e.Path), MountBadge, FollowsLinks: true, Model.LinkTarget,
-        NotEditable: Model.Editor.Content is null ? Model.Editor.TextFile?.NotEditable : null);
+        NotEditable: Model.Editor.Content is null ? Model.Editor.TextFile?.NotEditable : null,
+        UploadUrl: PageUrl("Upload", "/"), DeleteUrl: PageUrl("Delete", "/"),
+        ChangeHint: Model.CurrentMount is null ? "This folder isn't in a volume, so uploaded files are lost when the container is recreated." : null);
     var mount = Model.CurrentMount;
     var writable = Model.Writable(path);
     var where = mount switch

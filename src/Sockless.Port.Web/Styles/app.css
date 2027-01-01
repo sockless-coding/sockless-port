@@ -341,6 +341,23 @@
     color: var(--sl-danger);
   }
 
+  /* ---------- File drop zone (file-drop.js) ---------- */
+  .file-drop.is-dropping {
+    border-radius: var(--sl-radius-sm);
+    outline: 2px dashed var(--sl-accent);
+    outline-offset: 6px;
+  }
+  .file-drop-status {
+    font-size: 0.75rem;
+    color: var(--sl-text);
+  }
+  .file-drop-status.error {
+    color: var(--sl-danger);
+  }
+  .file-drop-status:empty {
+    display: none;
+  }
+
   /* ---------- Callouts ---------- */
   .callout {
     display: flex;

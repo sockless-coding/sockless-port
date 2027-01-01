@@ -5,6 +5,13 @@
     var listing = Model.Listing!;
     var self = listing.Self;
     var path = Model.Path;
+    // Not a folder, and not a file that is itself a mount (the engine holds those).
+    bool CanDelete(VolumeEntry entry) => Model.DeleteUrl is not null && entry.Kind != VolumeEntryKind.Directory && Model.Writable(entry) && Model.Badge?.Invoke(entry) is null;
+}
+@if (Model.DeleteUrl is not null)
+{
+    @* One form for every Delete button, which names the path. *@
+    <form id="file-delete-form" method="post" action="@Model.DeleteUrl" asp-antiforgery="true" sp-can="write"></form>
 }
 @if (listing.Warning is not null)
 {
@@ -44,18 +51,51 @@
         <a href="@Model.Download(path)" class="btn-soft mt-4" hx-boost="false" download>
             <icon name="arrow-down-tray" class="h-4 w-4" /> Download @self.Name
         </a>
+    }
+    @if (CanDelete(self))
+    {
+        <button type="submit" form="file-delete-form" name="path" value="@path" class="btn-soft danger mt-4" sp-can="write"
+                data-confirm="Delete @path from @Model.RootName? This can't be undone.">
+            <icon name="trash" class="h-4 w-4" /> Delete
+        </button>
+    }
+    @if (self.Kind == VolumeEntryKind.File)
+    {
         @if (Model.NotEditable is { } notEditable)
         {
             <p class="mt-4 text-secondary">This file can't be @(Model.Writable(self) ? "edited" : "shown") here. @notEditable</p>
         }
     }
 }
-else if (listing.Entries.Count == 0)
-{
-    <p class="text-secondary">This folder is empty.</p>
-}
 else
 {
+    <div class="file-drop" data-file-drop>
+    @if (Model.UploadUrl is not null && Model.Writable(self))
+    {
+        <form method="post" action="@Model.UploadUrl" enctype="multipart/form-data" asp-antiforgery="true" class="mb-4 space-y-2" sp-can="write">
+            <input type="hidden" name="path" value="@path" />
+            <div class="flex flex-wrap items-end gap-3">
+                <div class="field min-w-[16rem] flex-1">
+                    <label for="file-uploads">Upload files to this folder (choose them, or drop them here)</label>
+                    <input id="file-uploads" name="uploads" type="file" multiple required aria-describedby="uploads-hint" />
+                </div>
+                <label class="flex items-center gap-2 pb-2 text-secondary">
+                    <input type="checkbox" name="overwrite" value="true" class="accent-accent" /> Replace files that already exist
+                </label>
+                <button type="submit" class="btn-soft"><icon name="arrow-up-tray" class="h-4 w-4" /> Upload</button>
+            </div>
+            <p class="hint text-xs text-secondary" id="uploads-hint">
+                Up to 2 GB at a time. New files get this folder's owner and permissions 644; replaced files keep theirs. @Model.ChangeHint
+            </p>
+            <p class="file-drop-status" role="status" data-file-drop-status></p>
+        </form>
+    }
+    @if (listing.Entries.Count == 0)
+    {
+    <p class="text-secondary">This folder is empty.</p>
+    }
+    else
+    {
     <div class="table-wrap">
         <table class="table">
             <caption class="sr-only">Contents of @path</caption>
@@ -103,9 +143,9 @@ else
                         <td class="whitespace-nowrap text-secondary" title="@Format.Timestamp(entry.Modified)">@Format.Relative(entry.Modified)</td>
                         <td class="whitespace-nowrap font-mono text-xs">@entry.Mode · @entry.Owner:@entry.Group</td>
                         <td class="num">
-                            @if (entry.Kind == VolumeEntryKind.File)
-                            {
-                                <div class="flex justify-end gap-2">
+                            <div class="flex justify-end gap-2">
+                                @if (entry.Kind == VolumeEntryKind.File)
+                                {
                                     @if (entry.Size <= VolumeText.MaxBytes && Model.Writable(entry))
                                     {
                                         <a href="@Model.Browse(entry.Path)" class="btn-soft" aria-label="Edit @entry.Name" sp-can="write">
@@ -115,8 +155,15 @@ else
                                     <a href="@Model.Download(entry.Path)" class="btn-soft" aria-label="Download @entry.Name" hx-boost="false" download>
                                         <icon name="arrow-down-tray" class="h-4 w-4" /> Download
                                     </a>
-                                </div>
-                            }
+                                }
+                                @if (CanDelete(entry))
+                                {
+                                    <button type="submit" form="file-delete-form" name="path" value="@entry.Path" class="btn-soft danger" aria-label="Delete @entry.Name"
+                                            sp-can="write" data-confirm="Delete @entry.Path from @Model.RootName? This can't be undone.">
+                                        <icon name="trash" class="h-4 w-4" /> Delete
+                                    </button>
+                                }
+                            </div>
                         </td>
                     </tr>
                 }
@@ -127,4 +174,6 @@ else
         @listing.Entries.Count @(listing.Entries.Count == 1 ? "entry" : "entries")@(listing.Truncated ? $", the first {VolumeBrowser.MaxEntries} only: download the folder to see the rest" : "").
         @(Model.FollowsLinks ? "Open a symbolic link to see where it leads." : "Symbolic links are shown, not followed.") Open a text file to @(Model.Writable(self) ? "edit" : "read") it.
     </p>
+    }
+    </div>
 }

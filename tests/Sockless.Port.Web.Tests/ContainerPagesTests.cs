@@ -123,6 +123,27 @@ public sealed class ContainerPagesTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, download.StatusCode);
     }
 
+    [Theory]
+    [InlineData("/endpoints/1/containers/web/files")]
+    [InlineData("/endpoints/1/volumes/data/files")]
+    public async Task File_uploads_and_deletes_while_offline_say_so(string url)
+    {
+        var browser = await _factory.CreateSignedInBrowserAsync();
+        await _factory.WaitForStateAsync<Sockless.Port.Engines.EndpointOffline>();
+        var csrf = await PortFactory.GetAntiforgeryTokenAsync(browser, "/registries");
+        var ct = TestContext.Current.CancellationToken;
+
+        var upload = await browser.PostAsync($"{url}?handler=Upload", PortFactory.UploadForm(csrf, "/conf", false, ("cert.pfx", [1, 2])), ct);
+        Assert.Equal(HttpStatusCode.Redirect, upload.StatusCode);
+        Assert.Contains("The engine is offline, so nothing was changed.", await browser.GetStringAsync(upload.Headers.Location!.OriginalString, ct));
+
+        var delete = await browser.PostAsync($"{url}?handler=Delete", PortFactory.Form(csrf, new() { ["path"] = "/conf/cert.pfx" }), ct);
+        Assert.Contains("The engine is offline, so nothing was changed.", await browser.GetStringAsync(delete.Headers.Location!.OriginalString, ct));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.PostAsync($"{url}?handler=Delete", PortFactory.Form(csrf, new() { ["path"] = "/" }), ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.PostAsync($"{url}?handler=Upload", PortFactory.UploadForm(csrf, "/../x", false, ("a", [1])), ct)).StatusCode);
+    }
+
     [Fact]
     public async Task File_validation_answers_htmx_without_an_engine()
     {

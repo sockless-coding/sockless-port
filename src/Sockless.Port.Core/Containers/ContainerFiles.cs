@@ -8,7 +8,7 @@ using Sockless.Port.Volumes;
 namespace Sockless.Port.Containers;
 
 /// <summary>
-/// Reads and edits a container's own files, its volumes and bind mounts included, as the
+/// Reads, edits, adds and deletes a container's own files, its volumes and bind mounts included, as the
 /// container sees them. Listing runs <c>find</c> and <c>stat</c> in the running container
 /// through a non-TTY exec, as root, so the container needs both (busybox or coreutils).
 /// Downloads go through the archive API, which needs neither and works on stopped containers.
@@ -103,15 +103,48 @@ public sealed class ContainerFiles(TimeProvider time, ILogger<ContainerFiles> lo
     public async Task<string> SaveTextAsync(EngineConnection connection, DockerClient client, string containerId, string path, string text, string? version,
         CancellationToken cancellationToken = default)
     {
-        // The container's lock: two saves can't interleave their check and write.
+        var saved = await WriteAsync(connection, containerId, () => FileOperations.WriteTextAsync(client, containerId, "", path, text, version, "the container", User,
+            time.GetUtcNow(), cancellationToken), cancellationToken);
+        logger.LogInformation("Saved {Path} in container {Container} on endpoint {Endpoint}", path, containerId, connection.Id);
+        return saved;
+    }
+
+    /// <summary>
+    /// Puts files into a folder of the container, through the archive API. New files get the
+    /// folder's owner; replaced ones keep their owner and mode.
+    /// </summary>
+    /// <param name="overwrite">Replace files that are there already, instead of refusing the upload.</param>
+    public async Task UploadAsync(EngineConnection connection, DockerClient client, string containerId, string folder, IReadOnlyList<FileUpload> files, bool overwrite,
+        CancellationToken cancellationToken = default)
+    {
+        await WriteAsync(connection, containerId, async () =>
+        {
+            await FileOperations.UploadAsync(client, containerId, "", folder, files, overwrite, "the container", User, time.GetUtcNow(),
+                VolumeBrowser.UploadLifetime, cancellationToken);
+            return true;
+        }, cancellationToken);
+        logger.LogInformation("Uploaded {Count} files to {Folder} in container {Container} on endpoint {Endpoint}", files.Count, folder, containerId, connection.Id);
+    }
+
+    /// <summary>Deletes a file, or a link itself, with <c>rm</c> in the container. Folders are refused.</summary>
+    public async Task DeleteAsync(EngineConnection connection, DockerClient client, string containerId, string path, CancellationToken cancellationToken = default)
+    {
+        await WriteAsync(connection, containerId, async () =>
+        {
+            await FileOperations.DeleteAsync(client, containerId, "", path, "the container", User, cancellationToken);
+            return true;
+        }, cancellationToken);
+        logger.LogInformation("Deleted {Path} in container {Container} on endpoint {Endpoint}", path, containerId, connection.Id);
+    }
+
+    /// <summary>One change at a time per container: two can't interleave their check and write.</summary>
+    private async Task<T> WriteAsync<T>(EngineConnection connection, string containerId, Func<Task<T>> write, CancellationToken cancellationToken)
+    {
         var gate = _locks.GetOrAdd((connection.Id, containerId), _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);
         try
         {
-            var saved = await RunAsync(() => FileOperations.WriteTextAsync(client, containerId, "", path, text, version, "the container", User,
-                time.GetUtcNow(), cancellationToken));
-            logger.LogInformation("Saved {Path} in container {Container} on endpoint {Endpoint}", path, containerId, connection.Id);
-            return saved;
+            return await RunAsync(write);
         }
         finally
         {

@@ -6,6 +6,7 @@ using Sockless.Port.Docker;
 using Sockless.Port.Engines;
 using Sockless.Port.Images;
 using Sockless.Port.Stacks;
+using Sockless.Port.Volumes;
 
 namespace Sockless.Port.Web.Infrastructure;
 
@@ -116,6 +117,20 @@ public abstract class EndpointPageModel(EngineConnections connections) : PageMod
         catch (ComposeEditException ex)
         {
             Flash.Error(TempData, $"Nothing was changed. {ex.Message} To change only the container, leave its stack's compose file out.");
+        }
+    }
+
+    /// <summary>As <see cref="TryEngineAsync"/>, for a change to a volume's or container's files: a refused one becomes a flash message too.</summary>
+    protected async Task<bool> TryFileChangeAsync(Func<DockerClient, Task> change, string success)
+    {
+        try
+        {
+            return await TryEngineAsync(change, success);
+        }
+        catch (VolumeBrowseException ex)
+        {
+            Flash.Error(TempData, ex.Message);
+            return false;
         }
     }
 
