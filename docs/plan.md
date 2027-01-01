@@ -639,6 +639,17 @@ Shown only on endpoints with the `Pods` capability. These use Podman's libpod AP
 - **Signing out** ends the tab's consoles, and loads the login page anew rather than swapping it in.
 - **Not built:** consoles shared between tabs or browsers (a duplicated tab takes them over), and closing the ones that are open when a user loses access.
 
+### Phase 33: On a phone
+
+- Pages that fit on a phone, Sockless Port as an installed app, and sign-in with a passkey (the fingerprint, face or PIN of a device).
+
+**Status: done**, but not yet tried on a real phone. Notes:
+- **Layout:** the same pages, with the sidebar as a menu that slides in (`drawer.js`) and the endpoint on a second row of the top bar. Tables scroll sideways inside their card. A console window fills the screen, since there is no room to move one.
+- **App:** a manifest and a service worker (`sw.js`) that keeps only the page for when the server can't be reached.
+- **Passkeys** use ASP.NET Core Identity. Their table is mapped in `PortDbContext` rather than through Identity's schema version, which would also shorten the ids of single sign-on providers. What they may do is in [security.md](security.md#sign-in).
+- They need HTTPS with a trusted certificate and a name. At an IP address, the button isn't shown.
+- **Not built:** notifications on the phone. Alerts go through the channels of Phase 13.
+
 ## Risks and notes
 
 - **Socket access is root on the host.** This is documented clearly. The server and agent run as non-root users in the docker group; a read-only socket mode (via a proxy) is an option for viewer-only setups.

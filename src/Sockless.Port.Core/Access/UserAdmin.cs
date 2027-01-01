@@ -114,7 +114,7 @@ public sealed class UserAdmin(UserManager<PortUser> users, PortDbContext db)
         return result.Succeeded ? [] : Errors(result);
     }
 
-    /// <summary>Sets a new password and ends the user's sessions. Also clears a lockout.</summary>
+    /// <summary>Sets a new password, ends the user's sessions and removes their passkeys, in case someone else added one. Also clears a lockout.</summary>
     public async Task<IReadOnlyList<UserError>> SetPasswordAsync(string id, string password)
     {
         if (await users.FindByIdAsync(id) is not { } user)
@@ -130,6 +130,11 @@ public sealed class UserAdmin(UserManager<PortUser> users, PortDbContext db)
         var result = await users.RemovePasswordAsync(user);
         if (result.Succeeded)
             result = await users.AddPasswordAsync(user, password);
+        foreach (var passkey in await users.GetPasskeysAsync(user))
+        {
+            if (result.Succeeded)
+                result = await users.RemovePasskeyAsync(user, passkey.CredentialId);
+        }
         if (result.Succeeded)
             result = await users.SetLockoutEndDateAsync(user, null);
         if (result.Succeeded)

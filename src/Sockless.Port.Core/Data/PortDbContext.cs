@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -65,6 +66,17 @@ public sealed class PortDbContext(DbContextOptions<PortDbContext> options) : Ide
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        // As in the Identity schema with passkeys. Here and not through its version, which also shortens the ids of providers and
+        // which only the running app would know, not dotnet ef.
+        builder.Entity<IdentityUserPasskey<string>>(passkey =>
+        {
+            passkey.ToTable("AspNetUserPasskeys");
+            passkey.HasKey(p => p.CredentialId);
+            passkey.Property(p => p.CredentialId).HasMaxLength(1024);
+            passkey.OwnsOne(p => p.Data).ToJson();
+            passkey.HasOne<PortUser>().WithMany().HasForeignKey(p => p.UserId).IsRequired();
+        });
 
         builder.Entity<PortUser>(user =>
         {

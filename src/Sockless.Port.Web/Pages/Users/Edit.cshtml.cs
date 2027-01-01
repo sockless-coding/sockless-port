@@ -81,7 +81,7 @@ public sealed class EditModel(UserAdmin users, EngineConnections connections, IO
         }
         Flash.Success(TempData, IsSelf
             ? "Set your new password. Sign in with it now."
-            : $"Set a new password for {Summary.User.UserName}. Their sessions have ended, and a lockout is lifted.");
+            : $"Set a new password for {Summary.User.UserName}. Their sessions have ended, their passkeys are removed, and a lockout is lifted.");
         return RedirectToPage(new { id = Summary.User.Id });
     }
 

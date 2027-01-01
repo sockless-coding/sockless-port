@@ -1,0 +1,79 @@
+@page "/account/passkeys"
+@model Sockless.Port.Web.Pages.Account.PasskeysModel
+@{
+    ViewData["Title"] = "Passkeys";
+}
+
+<nav aria-label="Breadcrumb" class="mb-3 font-mono text-xs text-secondary">
+    <a asp-page="/Account/Index" class="hover:underline">Your account</a>
+    <span class="text-line-accent" aria-hidden="true">/</span>
+    <span aria-current="page">Passkeys</span>
+</nav>
+<div class="mb-6">
+    <h2 class="page-title">Passkeys</h2>
+    <p class="mt-1 text-secondary">Sign in with the fingerprint, face or PIN of your device, without your password.</p>
+</div>
+<partial name="_FormErrors" />
+
+@if (Model.CreationOptions is { } options)
+{
+    <section class="card" aria-labelledby="new-title">
+        <h3 id="new-title" class="section-title">Add this device</h3>
+        <form method="post" asp-page-handler="Add" class="space-y-4" data-passkey="create" data-options="@options">
+            <div class="field max-w-md">
+                <label for="name">Name</label>
+                <input id="name" name="name" type="text" maxlength="50" placeholder="My phone" autocomplete="off" aria-describedby="name-hint" />
+                <p class="hint" id="name-hint">To recognise it in the list later.</p>
+            </div>
+            <input type="hidden" name="credential" />
+            <p class="text-xs text-danger" role="alert" data-passkey-problem hidden></p>
+            <div class="flex flex-wrap gap-2">
+                <button type="submit" class="btn-soft secondary">Continue on your device</button>
+                <a asp-page="/Account/Passkeys" class="btn-soft">Cancel</a>
+            </div>
+        </form>
+    </section>
+    return;
+}
+
+@if (Model.Passkeys.Count > 0)
+{
+    <section class="card mb-6" aria-labelledby="list-title">
+        <h3 id="list-title" class="section-title">Your passkeys</h3>
+        <ul class="space-y-4">
+            @foreach (var passkey in Model.Passkeys)
+            {
+                <li>
+                    <p><span class="break-all font-semibold text-heading">@passkey.Name</span> <span class="text-secondary">Added <span title="@Format.Timestamp(passkey.AddedAt)">@Format.Relative(passkey.AddedAt)</span>.</span></p>
+                    <details class="mt-2">
+                        <summary class="btn-soft danger" aria-label="Remove @passkey.Name"><icon name="trash" class="h-4 w-4" /> Remove</summary>
+                        <form method="post" asp-page-handler="Remove" asp-route-id="@passkey.Id" class="mt-3 flex flex-wrap items-end gap-3">
+                            <div class="field">
+                                <label for="remove-@passkey.Id">Your password</label>
+                                <input id="remove-@passkey.Id" name="password" type="password" autocomplete="current-password" required />
+                            </div>
+                            <button type="submit" class="btn-soft danger">Remove @passkey.Name</button>
+                        </form>
+                    </details>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+<div class="callout" data-passkey-when="impossible" hidden>
+    <icon name="information-circle" class="h-5 w-5" />
+    <p>Passkeys don't work here. They need a browser that supports them, HTTPS, and a name instead of an IP address.</p>
+</div>
+<section class="card" aria-labelledby="add-title" data-passkey-when="possible" hidden>
+    <h3 id="add-title" class="section-title">Add a passkey</h3>
+    <p class="mb-4 max-w-3xl text-secondary">It stays on your device, or in your password manager. Sockless Port never sees your fingerprint or face. Your password keeps working.</p>
+    <form method="post" asp-page-handler="Start" class="flex flex-wrap items-end gap-3">
+        <div class="field">
+            <label for="start-password">Your password</label>
+            <input id="start-password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="btn-soft secondary"><icon name="finger-print" class="h-4 w-4" /> Add a passkey</button>
+    </form>
+</section>
+<noscript><p>Passkeys need JavaScript.</p></noscript>

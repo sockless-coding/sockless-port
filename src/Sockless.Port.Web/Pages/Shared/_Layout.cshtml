@@ -36,7 +36,7 @@
     <p class="sr-only" role="status" data-busy-status></p>
 
     <div class="relative z-10 flex h-full">
-        <aside class="flex w-64 flex-none flex-col border-r border-accent/10 bg-surface">
+        <aside id="sidebar" data-drawer class="sidebar flex w-64 flex-none flex-col border-r border-accent/10 bg-surface">
             <div class="flex h-16 flex-none items-center gap-3 border-b border-accent/10 px-4">
                 <span class="brand-tile">
                     <partial name="_GearMark" model='"h-6 w-6"' />
@@ -45,6 +45,7 @@
                     <span class="font-heading text-base font-semibold uppercase tracking-[0.1em] text-accent">Sockless</span>
                     <span class="label-caps">Port</span>
                 </span>
+                <button type="button" class="drawer-close" aria-label="Close the menu" data-drawer-close><icon name="x-mark" class="h-6 w-6" /></button>
             </div>
 
             <nav aria-label="Main" class="flex-1 overflow-y-auto px-3 py-4">
@@ -97,7 +98,7 @@
             <div class="flex-none space-y-3 border-t border-accent/10 px-4 py-3">
                 <div class="flex items-center justify-between gap-2">
                     <a asp-page="/Account/Index" class="flex min-w-0 items-center gap-2 text-secondary hover:text-accent"
-                       title="Your account: @User.Identity?.Name" aria-current="@(currentPage == "/Account/Index" ? "page" : null)">
+                       title="Your account: @User.Identity?.Name" aria-current="@(currentPage is "/Account/Index" or "/Account/Passkeys" ? "page" : null)">
                         <icon name="user-circle" class="h-5 w-5 flex-none" />
                         <span class="truncate">@User.Identity?.Name</span>
                     </a>
@@ -129,10 +130,12 @@
             </div>
         </aside>
 
-        <div class="flex min-w-0 flex-1 flex-col">
-            <header class="flex h-16 flex-none items-center justify-between gap-4 border-b border-accent/10 bg-surface px-6">
+        <div class="scrim" data-drawer-close></div>
+        <div class="flex min-w-0 flex-1 flex-col" data-drawer-behind>
+            <header class="topbar flex h-16 flex-none items-center justify-between gap-4 border-b border-accent/10 bg-surface px-6">
+                <button type="button" class="drawer-button" aria-label="Menu" aria-expanded="false" aria-controls="sidebar" data-drawer-open><icon name="bars-3" class="h-6 w-6" /></button>
                 <h1 class="truncate text-xl font-semibold">@ViewData["Title"]</h1>
-                <div class="flex flex-none items-center gap-3">
+                <div class="topbar-tools flex flex-none items-center gap-3">
                     @* This tab's consoles, wherever they were opened; filled in by consoles.js, hidden while there are none. *@
                     <details class="menu" data-menu data-console-tray hidden>
                         <summary class="menu-button" title="Consoles">
@@ -234,6 +237,7 @@
     <script src="~/lib/xterm/addon-fit.js" defer></script>
     <script src="~/lib/codemirror/codemirror.js" defer></script>
     <script src="~/js/site.js" defer></script>
+    <script src="~/js/drawer.js" defer></script>
     <script src="~/js/table-scroll.js" defer></script>
     <script src="~/js/logs.js" defer></script>
     <script src="~/js/charts.js" defer></script>

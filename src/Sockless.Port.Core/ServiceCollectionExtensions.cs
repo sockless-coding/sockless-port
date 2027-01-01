@@ -64,6 +64,12 @@ public static class ServiceCollectionExtensions
             .AddSignInManager<PortSignInManager>()
             .AddDefaultTokenProviders();
 
+        services.Configure<IdentityPasskeyOptions>(passkey =>
+        {
+            passkey.UserVerificationRequirement = "required"; // a fingerprint, face or PIN, not only having the device
+            passkey.ResidentKeyRequirement = "required"; // so that nobody has to enter a name first
+        });
+
         services.AddSingleton<SetupState>();
         services.AddScoped<AccessLoader>();
         services.AddScoped<UserAdmin>();
