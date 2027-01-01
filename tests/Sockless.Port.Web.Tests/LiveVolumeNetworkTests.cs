@@ -149,6 +149,14 @@ public sealed partial class LiveVolumeNetworkTests : IAsyncLifetime
         Assert.Contains("Save anyway", conflict);
         Assert.Contains("mine</textarea>", conflict);
 
+        // Uploading and deleting, through the page's forms.
+        var uploaded = await _browser.PostAsync($"{detailUrl}/files?handler=Upload", PortFactory.UploadForm(
+            await PortFactory.GetAntiforgeryTokenAsync(_browser, $"{detailUrl}/files?path=/conf"), "/conf", false, ("cert.pfx", [0, 1, 255])), ct);
+        Assert.Contains("Uploaded cert.pfx to /conf.", await FollowAsync(uploaded));
+        Assert.Equal([0, 1, 255], await _browser.GetByteArrayAsync($"{detailUrl}/files?handler=Download&path=/conf/cert.pfx", ct));
+        Assert.Contains("Deleted /conf/cert.pfx.", await FollowAsync(await PostAsync($"{detailUrl}/files?path=/conf", $"{detailUrl}/files?handler=Delete",
+            new() { ["path"] = "/conf/cert.pfx" })));
+
         // JSON and YAML are checked before saving, unless the user saves with the errors.
         var yamlUrl = $"{detailUrl}/files?path=/conf/app.yml";
         var yamlVersion = System.Text.RegularExpressions.Regex.Match(WebUtility.HtmlDecode(await _browser.GetStringAsync(yamlUrl, ct)),

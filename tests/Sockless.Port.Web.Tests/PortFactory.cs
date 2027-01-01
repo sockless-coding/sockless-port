@@ -125,6 +125,21 @@ public sealed partial class PortFactory : WebApplicationFactory<Program>
         return WebUtility.HtmlDecode(match.Groups[1].Value);
     }
 
+    /// <summary>An upload to a file browser's folder, as its form posts it.</summary>
+    public static MultipartFormDataContent UploadForm(string antiforgeryToken, string folder, bool overwrite, params (string Name, byte[] Content)[] files)
+    {
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent(antiforgeryToken), "__RequestVerificationToken" },
+            { new StringContent(folder), "path" },
+        };
+        if (overwrite)
+            form.Add(new StringContent("true"), "overwrite");
+        foreach (var (name, content) in files)
+            form.Add(new ByteArrayContent(content), "uploads", name);
+        return form;
+    }
+
     public static FormUrlEncodedContent Form(string antiforgeryToken, Dictionary<string, string> fields)
     {
         fields["__RequestVerificationToken"] = antiforgeryToken;

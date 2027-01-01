@@ -144,6 +144,43 @@ public sealed class ContainerFilesIntegrationTests : IAsyncLifetime
         Assert.Equal(VolumeEntryKind.Directory, (await _files.ListAsync(_client, _container, "/etc/app", ct)).Self.Kind);
     }
 
+    private static FileUpload File(string name, byte[] content) => new(name, () => new MemoryStream(content));
+
+    [Fact]
+    public async Task Uploads_and_deletes_files()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Task Upload(string folder, bool overwrite, params FileUpload[] files) =>
+            _files.UploadAsync(_connection, _client, _container, folder, files, overwrite, ct);
+        Task Delete(string path) => _files.DeleteAsync(_connection, _client, _container, path, ct);
+        async Task<string> Sh(string command) => (await _client.RunExecAsync(_container, ["sh", "-c", command], cancellationToken: ct, user: "0")).Stdout;
+
+        // A new file gets the folder's owner, in the container's own filesystem and in a volume.
+        await Sh("chown 65534:65534 /etc/app /data");
+        await Upload("/etc/app", false, File("cert.pfx", [0, 1, 2, 255]));
+        await Upload("/data", false, File("cert.pfx", [3]));
+        Assert.Equal("65534 65534 644 4\n65534 65534 644 1\n", await Sh("stat -c '%u %g %a %s' /etc/app/cert.pfx /data/cert.pfx"));
+
+        // A replaced one keeps its owner and mode.
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Upload("/etc/app", false, File("app.yml", [65])));
+        await Upload("/etc/app", true, File("app.yml", [65]));
+        Assert.Equal("65534 640 1\nA", await Sh("stat -c '%u %a %s' /etc/app/app.yml; cat /etc/app/app.yml"));
+
+        // In a container a link is followed, as the container would.
+        await Upload("/applink", false, File("via-link", [66]));
+        Assert.Equal("B", await Sh("cat /etc/app/via-link"));
+        await Delete("/applink/via-link");
+        await Delete("/applink");
+        await Delete("/data/cert.pfx");
+        Assert.Equal("app.yml\ncert.pfx\n", await Sh("ls /etc/app; ls /data/cert.pfx /applink 2>/dev/null"));
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Delete("/etc/app"));
+        // The engine mounts this one itself.
+        await Assert.ThrowsAsync<VolumeBrowseException>(() => Delete("/etc/hosts"));
+
+        await _client.StopContainerAsync(_container, 1, ct);
+        Assert.Contains("isn't running", (await Assert.ThrowsAsync<VolumeBrowseException>(() => Delete("/etc/app/app.yml"))).Message);
+    }
+
     [Fact]
     public async Task Without_find_or_stat_only_downloads_work()
     {

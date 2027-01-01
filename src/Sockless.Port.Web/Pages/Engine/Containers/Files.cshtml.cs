@@ -14,6 +14,8 @@ namespace Sockless.Port.Web.Pages.Engine.Containers;
 /// file opens in the editor, and saving it (a POST) writes through the archive API. Downloading
 /// a path works on a stopped container and on images without those tools too.
 /// </summary>
+[RequestSizeLimit(FileUploads.MaxBytes)]
+[RequestFormLimits(MultipartBodyLengthLimit = FileUploads.MaxBytes)]
 public sealed class FilesModel(EngineConnections connections, ContainerFiles files) : ContainerPageModel(connections)
 {
     /// <summary>A container's files can hold anything (keys, databases): operators only, as for its console.</summary>
@@ -129,6 +131,38 @@ public sealed class FilesModel(EngineConnections connections, ContainerFiles fil
         return Page();
     }
 
+    /// <summary>Puts the chosen files into the folder <paramref name="path"/>; files that exist are replaced only with <paramref name="overwrite"/>.</summary>
+    public async Task<IActionResult> OnPostUploadAsync(string? path, List<IFormFile> uploads, bool overwrite, CancellationToken cancellationToken)
+    {
+        var folder = VolumePath.Normalize(path);
+        if (folder is null)
+            return NotFound();
+        AuditTrail.Action(HttpContext, overwrite ? "Containers: upload files, replacing" : "Containers: upload files");
+        AuditTrail.Target(HttpContext, $"{DisplayName}:{FileUploads.AuditTarget(folder, uploads)}");
+        await TryFileChangeAsync(async client =>
+        {
+            RequireChangeable(folder, "uploaded");
+            await files.UploadAsync(Connection, client, Container!.Id, folder, FileUploads.From(uploads), overwrite, cancellationToken);
+        }, $"Uploaded {FileUploads.Describe(uploads)} to {folder}.");
+        return ToPath(folder);
+    }
+
+    /// <summary>Deletes a file (or a link itself), never a folder.</summary>
+    public async Task<IActionResult> OnPostDeleteAsync(string? path, CancellationToken cancellationToken)
+    {
+        var target = VolumePath.Normalize(path);
+        if (target is null or "/")
+            return NotFound();
+        AuditTrail.Action(HttpContext, "Containers: delete file");
+        AuditTrail.Target(HttpContext, $"{DisplayName}:{target}");
+        var deleted = await TryFileChangeAsync(async client =>
+        {
+            RequireChangeable(target, "deleted");
+            await files.DeleteAsync(Connection, client, Container!.Id, target, cancellationToken);
+        }, $"Deleted {target}.");
+        return ToPath(deleted ? VolumePath.Parent(target)! : target);
+    }
+
     /// <summary>After a refused save or a Validate: the file's details, when the container still runs.</summary>
     private async Task ShowListingAsync(string target, CancellationToken cancellationToken)
     {
@@ -198,6 +232,17 @@ public sealed class FilesModel(EngineConnections connections, ContainerFiles fil
         Docker.DockerApiException { IsNotFound: true } => $"{target} doesn't exist in the container.",
         _ => EngineFailures.Describe(ex, Connection),
     };
+
+    /// <summary>Refuses a change the engine couldn't make, before it's asked.</summary>
+    private void RequireChangeable(string path, string done)
+    {
+        if (Container is null)
+            throw new VolumeBrowseException($"The container couldn't be read, so nothing was {done}. Try again.");
+        if (!Writable(path))
+            throw new VolumeBrowseException($"{path} is in a read-only {(CurrentMountOf(path) is null ? "filesystem" : "mount")}, so nothing was {done}.");
+        if (!IsRunning)
+            throw new VolumeBrowseException($"The container isn't running, so nothing was {done}. Start it and try again.");
+    }
 
     private MountPoint? CurrentMountOf(string path) => ContainerFiles.MountAt(Container?.Mounts, path);
 

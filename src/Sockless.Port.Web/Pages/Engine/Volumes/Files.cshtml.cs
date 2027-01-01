@@ -11,6 +11,8 @@ namespace Sockless.Port.Web.Pages.Engine.Volumes;
 /// helper container, so it's a POST; reading and downloading only use the open one. A text file
 /// opens in an editor, and saving it (a POST) writes through a helper of its own.
 /// </summary>
+[RequestSizeLimit(FileUploads.MaxBytes)]
+[RequestFormLimits(MultipartBodyLengthLimit = FileUploads.MaxBytes)]
 public sealed class FilesModel(EngineConnections connections, VolumeBrowser browser) : VolumePageModel(connections, browser)
 {
     /// <summary>A volume's files can hold anything (keys, databases): operators only.</summary>
@@ -140,6 +142,36 @@ public sealed class FilesModel(EngineConnections connections, VolumeBrowser brow
         ModelState.AddModelError(nameof(content), Editor.SaveError!);
         await ShowListingAsync(target, cancellationToken);
         return Page();
+    }
+
+    /// <summary>Puts the chosen files into the folder <paramref name="path"/>; files that exist are replaced only with <paramref name="overwrite"/>.</summary>
+    public async Task<IActionResult> OnPostUploadAsync(string? path, List<IFormFile> uploads, bool overwrite, CancellationToken cancellationToken)
+    {
+        var folder = VolumePath.Normalize(path);
+        if (folder is null)
+            return NotFound();
+        AuditTrail.Action(HttpContext, overwrite ? "Volumes: upload files, replacing" : "Volumes: upload files");
+        AuditTrail.Target(HttpContext, $"{VolumeName}:{FileUploads.AuditTarget(folder, uploads)}");
+        await TryFileChangeAsync(async client =>
+        {
+            await Browser.UploadAsync(Connection, client, VolumeName, folder, FileUploads.From(uploads), overwrite, cancellationToken);
+        }, $"Uploaded {FileUploads.Describe(uploads)} to {folder}.");
+        return ToPath(folder);
+    }
+
+    /// <summary>Deletes a file (or a link itself), never a folder.</summary>
+    public async Task<IActionResult> OnPostDeleteAsync(string? path, CancellationToken cancellationToken)
+    {
+        var target = VolumePath.Normalize(path);
+        if (target is null or "/")
+            return NotFound();
+        AuditTrail.Action(HttpContext, "Volumes: delete file");
+        AuditTrail.Target(HttpContext, $"{VolumeName}:{target}");
+        var deleted = await TryFileChangeAsync(async client =>
+        {
+            await Browser.DeleteAsync(Connection, client, VolumeName, target, cancellationToken);
+        }, $"Deleted {target}.");
+        return ToPath(deleted ? VolumePath.Parent(target)! : target);
     }
 
     /// <summary>After a refused save or a Validate: the file's details, when the browser is still open.</summary>

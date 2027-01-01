@@ -146,6 +146,18 @@ public sealed class VolumeNetworkSpecTests
     [InlineData("/a\0b", null)]
     public void Paths_stay_inside_the_volume(string? path, string? expected) => Assert.Equal(expected, VolumePath.Normalize(path));
 
+    [Theory]
+    [InlineData("cert.pfx", "cert.pfx")]
+    [InlineData("C:\\certs\\cert.pfx", "cert.pfx")]
+    [InlineData("../../etc/passwd", "passwd")]
+    [InlineData("my cert|ø.pfx", "my cert|ø.pfx")]
+    [InlineData("..", null)]
+    [InlineData("conf/", null)]
+    [InlineData("a\nb", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Uploads_are_named_by_their_last_segment(string? uploaded, string? expected) => Assert.Equal(expected, VolumePath.FileName(uploaded));
+
     [Fact]
     public void Path_helpers_walk_up_and_down()
     {

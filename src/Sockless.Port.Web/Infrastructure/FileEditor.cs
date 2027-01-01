@@ -130,6 +130,9 @@ public sealed record FileEditorView(FileEditor Editor, string SaveUrl, string Va
 /// <param name="FollowsLinks">Links lead somewhere that can be opened (a container), rather than being shown only (a volume).</param>
 /// <param name="LinkTarget">Where the link shown leads, when it does.</param>
 /// <param name="NotEditable">Why the file shown can't be opened in the editor, when it can't.</param>
+/// <param name="UploadUrl">The page's Upload handler; the form posts <c>path</c> (the folder), <c>uploads</c> and <c>overwrite</c>.</param>
+/// <param name="DeleteUrl">The page's Delete handler; the form posts <c>path</c>.</param>
+/// <param name="ChangeHint">Where uploaded files land, when that needs saying.</param>
 public sealed record FileListingView(
     string RootName,
     string Path,
@@ -141,4 +144,35 @@ public sealed record FileListingView(
     Func<VolumeEntry, string?>? Badge = null,
     bool FollowsLinks = false,
     string? LinkTarget = null,
-    string? NotEditable = null);
+    string? NotEditable = null,
+    string? UploadUrl = null,
+    string? DeleteUrl = null,
+    string? ChangeHint = null);
+
+/// <summary>The files of an upload form, shared by the volume and container file browsers.</summary>
+public static class FileUploads
+{
+    /// <summary>Largest upload accepted, all files together: 2 GB.</summary>
+    public const long MaxBytes = 2L * 1024 * 1024 * 1024;
+
+    public const int MaxFiles = 100;
+
+    /// <summary>The files to write, named as they'll be in the folder.</summary>
+    /// <exception cref="VolumeBrowseException">There are none, too many, or one has an unusable name.</exception>
+    public static IReadOnlyList<FileUpload> From(IReadOnlyList<IFormFile> uploads) => uploads.Count switch
+    {
+        0 => throw new VolumeBrowseException("Choose at least one file to upload."),
+        > MaxFiles => throw new VolumeBrowseException($"Upload at most {MaxFiles} files at a time."),
+        _ => [.. uploads.Select(u => new FileUpload(
+            VolumePath.FileName(u.FileName) ?? throw new VolumeBrowseException($"'{u.FileName}' can't be used as a file name."), u.OpenReadStream))],
+    };
+
+    /// <summary>The upload for messages and the audit log: the file, or how many.</summary>
+    public static string Describe(IReadOnlyList<IFormFile> uploads) =>
+        uploads is [var one] ? VolumePath.FileName(one.FileName) ?? "1 file" : $"{uploads.Count} files";
+
+    /// <summary>What the audit log names: each file's path, the first few of many.</summary>
+    public static string AuditTarget(string folder, IReadOnlyList<IFormFile> uploads) =>
+        uploads.Count == 0 ? folder : string.Join(", ", uploads.Take(10).Select(u => VolumePath.Combine(folder, VolumePath.FileName(u.FileName) ?? "?")))
+            + (uploads.Count > 10 ? $" and {uploads.Count - 10} more" : "");
+}

@@ -29,6 +29,11 @@ public sealed record VolumeListing(string Path, VolumeEntry Self, IReadOnlyList<
 /// <param name="Version">From <see cref="VolumeText.Version"/>; a save names it, so it never overwrites changes made meanwhile.</param>
 public sealed record VolumeTextFile(VolumeEntry Entry, string? Text, string? Version, string? NotEditable);
 
+/// <summary>A file to put into a volume's or container's folder.</summary>
+/// <param name="Name">Its name in the folder, from <see cref="VolumePath.FileName"/>.</param>
+/// <param name="Open">Opens its content: a stream that knows its length.</param>
+public sealed record FileUpload(string Name, Func<Stream> Open);
+
 /// <summary>A browse request that can't be answered, with a message for the page.</summary>
 public class VolumeBrowseException(string message) : Exception(message);
 
@@ -61,6 +66,16 @@ public static class VolumePath
             segments.Add(segment);
         }
         return "/" + string.Join('/', segments);
+    }
+
+    /// <summary>
+    /// The name an uploaded file gets: the last segment of what the browser sent (some send a path),
+    /// or null when it can't name a file.
+    /// </summary>
+    public static string? FileName(string? uploaded)
+    {
+        var name = uploaded is null ? "" : uploaded[(uploaded.LastIndexOfAny(['/', '\\']) + 1)..];
+        return name is "" or "." or ".." || name.Any(char.IsControl) || System.Text.Encoding.UTF8.GetByteCount(name) > 255 ? null : name;
     }
 
     /// <summary>The parent of a normalized path; null for the root.</summary>
