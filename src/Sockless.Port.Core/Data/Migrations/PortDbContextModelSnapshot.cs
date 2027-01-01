@@ -15,7 +15,7 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228140036_AddInventoryTokens";
+    public override string LastMigrationId => "20270101095208_AddPasskeys";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -114,6 +114,23 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("AspNetUserLogins");
+            });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserPasskey<string>", b =>
+            {
+                b.Property<byte[]>("CredentialId")
+                    .HasMaxLength(1024)
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("CredentialId");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("AspNetUserPasskeys");
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<string>", b =>
@@ -1359,6 +1376,59 @@ partial class PortDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserPasskey<string>", b =>
+            {
+                b.HasOne("Sockless.Port.Data.PortUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.OwnsOne("Microsoft.AspNetCore.Identity.IdentityPasskeyData", "Data", b1 =>
+                    {
+                        b1.Property<byte[]>("IdentityUserPasskeyCredentialId");
+
+                        b1.Property<byte[]>("Aaguid");
+
+                        b1.Property<byte[]>("AttestationObject")
+                            .IsRequired();
+
+                        b1.Property<byte[]>("ClientDataJson")
+                            .IsRequired();
+
+                        b1.Property<DateTimeOffset>("CreatedAt");
+
+                        b1.Property<bool>("IsBackedUp");
+
+                        b1.Property<bool>("IsBackupEligible");
+
+                        b1.Property<bool>("IsUserVerified");
+
+                        b1.Property<string>("Name");
+
+                        b1.Property<byte[]>("PublicKey")
+                            .IsRequired();
+
+                        b1.Property<uint>("SignCount");
+
+                        b1.PrimitiveCollection<string>("Transports");
+
+                        b1.HasKey("IdentityUserPasskeyCredentialId");
+
+                        b1.ToTable("AspNetUserPasskeys");
+
+                        b1
+                            .ToJson("Data")
+                            .HasColumnType("TEXT");
+
+                        b1.WithOwner()
+                            .HasForeignKey("IdentityUserPasskeyCredentialId");
+                    });
+
+                b.Navigation("Data")
                     .IsRequired();
             });
 

@@ -74,6 +74,51 @@ public sealed class LoginModel(SignInManager<PortUser> signIn, UserManager<PortU
         return Page();
     }
 
+    /// <summary>The question that the browser has the device answer. It names nobody, so it doesn't reveal who has a passkey.</summary>
+    public async Task<IActionResult> OnPostPasskeyOptionsAsync()
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Content(await signIn.MakePasskeyRequestOptionsAsync(null), "application/json");
+    }
+
+    public async Task<IActionResult> OnPostPasskeyAsync(string? credential)
+    {
+        ModelState.Clear(); // the other form was not sent
+        if (await PasskeyOwnerAsync(credential) is not var (user, passkey))
+        {
+            ErrorMessage = "That passkey doesn't work here, or the user is disabled or locked.";
+            await AuditTrail.WriteAsync(HttpContext, "Account: sign in", outcome: AuditOutcome.Failed, detail: "A passkey that was refused.");
+            return Page();
+        }
+
+        await signIn.SignInAsync(user, isPersistent: false);
+        user.LastSignInAt = time.GetUtcNow();
+        await users.UpdateAsync(user);
+        await AuditTrail.WriteAsync(HttpContext, "Account: sign in", userName: user.UserName, detail: $"Passkey: {passkey}");
+        return LocalRedirect(SafeReturnUrl);
+    }
+
+    private async Task<(PortUser User, string? Passkey)?> PasskeyOwnerAsync(string? credential)
+    {
+        if (string.IsNullOrEmpty(credential))
+            return null;
+        PasskeyAssertionResult<PortUser> answer;
+        try
+        {
+            answer = await signIn.PerformPasskeyAssertionAsync(credential);
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // nobody asked in this browser, or too long ago
+        }
+
+        // Identity only looks at the passkey, and not at whether its owner may come in.
+        if (!answer.Succeeded || !await users.HasPasswordAsync(answer.User) || !await signIn.CanSignInAsync(answer.User) || await users.IsLockedOutAsync(answer.User))
+            return null;
+        // Keeps the counter, with which a copied passkey shows.
+        return (await users.AddOrUpdatePasskeyAsync(answer.User, answer.Passkey)).Succeeded ? (answer.User, answer.Passkey.Name) : null;
+    }
+
     private string SafeReturnUrl => Url.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/";
 
     public sealed class InputModel

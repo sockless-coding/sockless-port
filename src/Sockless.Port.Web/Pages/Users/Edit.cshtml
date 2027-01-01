@@ -61,7 +61,7 @@
 <section class="card mt-6" aria-labelledby="password-title">
     <h3 id="password-title" class="section-title">Password</h3>
     <p class="mb-4 max-w-3xl text-secondary">
-        @(Model.Summary.HasPassword ? "Setting a new one ends the user's sessions and lifts a lockout." : "The user has no password and signs in only through single sign-on. Setting one lets them sign in with it too.")
+        @(Model.Summary.HasPassword ? "Setting a new one ends the user's sessions, removes their passkeys and lifts a lockout." : "The user has no password and signs in only through single sign-on. Setting one lets them sign in with it too.")
     </p>
     <form method="post" asp-page-handler="Password" class="flex flex-wrap items-start gap-3" novalidate>
         <div class="field min-w-[16rem]">

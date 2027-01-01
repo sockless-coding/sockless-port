@@ -48,5 +48,11 @@
             </label>
             <button type="submit" class="btn-primary w-full">Sign in</button>
         </form>
+        <form method="post" asp-page-handler="Passkey" class="mt-4" data-passkey="get" data-options-from="/account/login?handler=PasskeyOptions" data-passkey-when="possible" hidden>
+            <input type="hidden" asp-for="ReturnUrl" id="passkey-return" />
+            <input type="hidden" name="credential" />
+            <button type="submit" class="btn-soft w-full justify-center"><icon name="finger-print" class="h-5 w-5" /> Sign in with a passkey</button>
+            <p class="mt-2 text-xs text-danger" role="alert" data-passkey-problem hidden></p>
+        </form>
     }
 </section>

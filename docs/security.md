@@ -62,12 +62,14 @@ Every post that changes something is recorded: who, what, the target, the endpoi
 - Sign-in and setup are rate-limited per client address (`Port__SignInAttemptsPerMinute`, 10 by default). Behind a reverse proxy, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so the address is the client's.
 - First-run setup needs a one-time token printed to the server log, so whoever reaches a fresh instance first can't claim it.
 - Sessions end after the timeout in Settings without a request (12 hours by default). The cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS.
+- Passkeys sign in with the fingerprint, face or PIN of a device instead of the password; that check is always asked for. Adding or removing one needs the password, and wrong ones count towards the lockout. Only users with a password can have them: with single sign-on alone, the provider decides at every sign-in, and a passkey would pass it by. Disabled and locked users are refused, and a new password set by an administrator removes them. Both changes and every sign-in with one are audited.
 - Single sign-on (OpenID Connect) uses the authorization code flow with PKCE. Users are matched by a login they linked before, or by an email address the provider says is verified. New users are created only with `Port__Oidc__CreateUsers=true`, and then have no access until an administrator grants some (or `Port__Oidc__DefaultRole`).
 
 ## Browser protections
 
 - **CSRF:** every form and every htmx request carries an antiforgery token (htmx sends it as a header from `hx-headers` on `<body>`); posts without one are refused with 400. State only changes through `POST`. The live connection (SignalR) authenticates with the `SameSite=Strict` cookie, which browsers don't send from other sites.
 - **CSP:** `default-src 'self'`, no inline scripts, no `eval` (htmx runs without it), and inline styles only through a per-response nonce for the terminal's generated styles. `frame-ancestors 'none'`. `form-action` allows the single sign-on provider when it's on.
+- **Installed as an app:** the service worker (`sw.js`) keeps only the page that says the server can't be reached, with its styles and fonts. Pages and answers are never kept on the device.
 - Everything is self-hosted: no CDN, so nothing third-party runs in the page.
 
 ## HTTPS

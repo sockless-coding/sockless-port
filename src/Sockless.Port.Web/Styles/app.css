@@ -433,6 +433,7 @@
 
   /* ---------- Tables ---------- */
   .table-wrap {
+    position: relative; /* or the hidden words in it would widen the page */
     overflow-x: auto;
     background: var(--sl-card);
     border: 1px solid var(--sl-border);
@@ -1176,4 +1177,125 @@
   .progress::-webkit-progress-value {
     transition: none;
   }
+}
+
+/* ---------- Phones (web-app.md in the guidelines). The sidebar is a menu that slides in, see drawer.js ---------- */
+.drawer-button, .drawer-close, .scrim { display: none; }
+
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
+  /* The part of the screen that the browser's own bars leave free. */
+  body.h-screen { height: 100dvh; }
+
+  .topbar {
+    position: relative;
+    z-index: 30;
+    justify-content: flex-start;
+    gap: 0 0.5rem;
+    height: auto;
+    min-height: 3.5rem;
+    padding: env(safe-area-inset-top) max(1rem, env(safe-area-inset-right)) 0 max(0.25rem, env(safe-area-inset-left));
+  }
+  .topbar h1 { flex: 1; min-width: 0; }
+  .drawer-button, .drawer-close {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    color: var(--sl-text);
+  }
+  .drawer-close { margin: 0 -0.5rem 0 auto; }
+
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    box-sizing: content-box;
+    width: min(18rem, 85vw);
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform var(--sl-duration-normal) var(--sl-ease), visibility 0s var(--sl-duration-normal);
+  }
+  .sidebar nav { overscroll-behavior: contain; }
+  .drawer-open .sidebar {
+    visibility: visible;
+    transform: none;
+    transition: transform var(--sl-duration-normal) var(--sl-ease);
+  }
+  .drawer-open .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgb(0 0 0 / 0.7);
+  }
+  /* Consoles are in a layer over the page, and would cover the menu. */
+  html:has(.drawer-open) .console-window { visibility: hidden; }
+
+  #main-content {
+    position: relative;
+    padding: 1rem max(1rem, env(safe-area-inset-right)) calc(1.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  }
+  .table-scrollbar { bottom: calc(-1.5rem - env(safe-area-inset-bottom)); }
+  .card { padding: var(--sl-space-md); }
+  .dialog { padding: var(--sl-space-md); max-height: calc(100dvh - 2rem); overflow-y: auto; }
+
+  /* Large enough for a thumb. */
+  .btn-primary, .btn-soft, .menu-button, .nav-item, .menu-item, .tab, .sort-button, [data-cell='name'] { min-height: 2.75rem; }
+  .btn-soft.btn-icon { min-width: 2.75rem; justify-content: center; }
+  .menu-button { justify-content: center; min-width: 2.75rem; }
+  .tab { display: inline-flex; align-items: center; }
+  input[type='checkbox'], input[type='radio'] { flex: none; width: 1.25rem; height: 1.25rem; }
+  /* Safari on iOS zooms in on a field with smaller text, and stays there. */
+  input:not([type='checkbox'], [type='radio'], [type='hidden']), select, textarea,
+  .field input:not([type='checkbox'], [type='radio']), .field select, .field textarea, .field .font-mono, .code-input,
+  .code-editor .cm-editor { font-size: 1rem; }
+  input:not([type='checkbox'], [type='radio'], [type='hidden']), select { min-height: 2.75rem; }
+
+  .topbar .menu { position: static; }
+  .topbar .menu-panel { inset: 100% 1rem auto; width: auto; max-width: none; max-height: calc(100dvh - 8rem); overflow-y: auto; }
+  #main-content .menu { position: static; }
+  #main-content .menu-panel { inset-inline: 1rem; width: auto; min-width: 0; max-width: none; }
+
+  .details { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .details dt { margin-top: 0.5rem; font-size: 0.75rem; }
+  .details dd { overflow-wrap: anywhere; }
+  #main-content :is(p, li, .hint, .callout) { overflow-wrap: anywhere; }
+  #main-content .table :is(p, li) { overflow-wrap: break-word; }
+  .callout > :not(svg) { min-width: 0; }
+  .table thead th, .table tbody th, .table tbody td, .table tfoot th, .table tfoot td { padding-inline: 0.75rem; }
+  .job-layer { grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; }
+  .empty-state { padding: 2.5rem var(--sl-space-md); }
+
+  /* A console fills the screen: there is no room to move or compare windows. The script sets the place and size of a window. */
+  .console-window {
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-width: 0;
+    border-radius: 0;
+    resize: none;
+  }
+  .console-bar { cursor: default; }
+  [data-console-tile] { display: none; }
+}
+
+@media (max-width: 768px) {
+  /* Two rows: what every page has, and the endpoint below it. */
+  .topbar { flex-wrap: wrap; padding-top: calc(0.25rem + env(safe-area-inset-top)); }
+  .topbar-tools { display: contents; }
+  #topbar-status { flex: 1 0 100%; justify-content: space-between; min-width: 0; padding: 0.375rem 0 0.5rem 0.75rem; }
+  #topbar-status:not(:has(*)) { display: none; }
+}
+
+/* Without scripts the menu can't open, so the navigation stands above the page. */
+@media (scripting: none) {
+  .drawer-button, .drawer-close { display: none; }
+}
+@media (scripting: none) and (max-width: 768px) {
+  body.h-screen { height: auto; overflow: visible; }
+  body.h-screen > .flex { display: block; }
+  .sidebar { position: static; box-sizing: border-box; width: auto; visibility: visible; transform: none; }
 }

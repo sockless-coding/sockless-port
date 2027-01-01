@@ -82,3 +82,12 @@
         </div>
     </form>
 </section>
+
+@if (Model.HasPassword)
+{
+    <section class="card mt-6 space-y-4" aria-labelledby="passkeys-title">
+        <h3 id="passkeys-title" class="section-title">Passkeys</h3>
+        <p class="text-secondary">Sign in with the fingerprint, face or PIN of your device, without your password.</p>
+        <a asp-page="/Account/Passkeys" class="btn-soft"><icon name="finger-print" class="h-4 w-4" /> Manage passkeys</a>
+    </section>
+}

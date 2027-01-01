@@ -244,6 +244,15 @@ The first administrator is created at setup. Under **Users**, administrators add
 
 Each user chooses below the menu whether times are shown in their browser's time zone or in UTC; Settings has the default.
 
+### On your phone
+
+Sockless Port works on a phone, and can be installed as an app. Both parts below need [HTTPS](#https) with a certificate that the phone trusts, and a name instead of an IP address.
+
+- **Install it:** on Android, open Sockless Port in Chrome and choose **Install app** in its menu. On an iPhone, open it in Safari and choose **Share > Add to Home Screen**. Without a connection to Sockless Port, the app only says so. It keeps no pages on the phone.
+- **Sign in with your fingerprint or face:** open your own name at the bottom of the menu, choose **Passkeys** and add one. Do that on the phone itself, or on any computer with a fingerprint reader, camera or PIN. It replaces your password. Users who only sign in through single sign-on can't have one.
+
+A passkey belongs to the name in the address. After changing that name, sign in with your password and add new ones.
+
 ### Single sign-on
 
 Sign-in through an OpenID Connect provider (Keycloak, Authentik, Entra ID, …) works next to passwords:
